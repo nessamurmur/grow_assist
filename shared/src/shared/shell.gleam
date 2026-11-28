@@ -327,7 +327,9 @@ fn csv_rejection(message: String) -> Bool {
     | "That file is not a readable CSV."
     | "That CSV needs a temperature, humidity, light, or soil moisture column."
     | "That CSV is too large."
-    | "Choose a CSV file." -> True
+    | "Choose a CSV file."
+    | "Write each reading as a number like 82 or 25.5, with one optional unit (°C, °F, %, or kPa)." ->
+      True
     _ -> False
   }
 }

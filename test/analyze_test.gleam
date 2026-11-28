@@ -111,6 +111,20 @@ pub fn csv_without_a_number_is_the_empty_paste_error_test() {
   assert string.contains(body, "Paste a few readings.")
 }
 
+pub fn csv_with_a_bad_field_names_the_format_test() {
+  let response =
+    router.handle(
+      post_csv("test-key", "temperature\n\"25,5 °C\"\n"),
+      fn(_system, _user, _api_key) { panic as "a bad field was analyzed" },
+    )
+  assert response.status == 400
+  let assert wisp.Text(body) = response.body
+  assert string.contains(body, "25.5")
+  assert string.contains(body, "°C")
+  assert string.contains(body, "°F")
+  assert string.contains(body, "kPa")
+}
+
 pub fn csv_garbage_is_a_visible_error_test() {
   let response =
     router.handle(

@@ -51,7 +51,7 @@ pub fn aliases_and_celsius_marker_are_accepted_test() {
   let csv =
     "temp_f,humidity %,light,soil moisture,co2
 78,60%,500,30,800
-25 C,70,400,28,700
+25°C,70,400,28,700
 "
   let assert Ok(rows) = readings_csv.parse(csv)
   let assert [first, second] = rows
@@ -66,68 +66,89 @@ pub fn aliases_and_celsius_marker_are_accepted_test() {
   assert again == rows
 }
 
-pub fn cell_text_parses_to_the_reading_test() {
+type CellExpect {
+  Temperature(readings_csv.Temperature)
+  Humidity(Float)
+  Ppfd(Float)
+  Light(String)
+  Soil(Float)
+  Rejected
+}
+
+pub fn strict_cell_parses_or_rejects_test() {
   let cases = [
-    #(
-      "temperature\n25 degrees C\n",
-      Some(readings_csv.Celsius(25.0)),
-      None,
-      None,
-    ),
-    #(
-      "temperature\n25 degrees Celsius\n",
-      Some(readings_csv.Celsius(25.0)),
-      None,
-      None,
-    ),
-    #("temperature\n25° C\n", Some(readings_csv.Celsius(25.0)), None, None),
-    #("temperature\n25°C\n", Some(readings_csv.Celsius(25.0)), None, None),
-    #(
-      "temp_c\n82 degrees Fahrenheit\n",
-      Some(readings_csv.Fahrenheit(82.0)),
-      None,
-      None,
-    ),
-    #("temp_c\n82 degrees F\n", Some(readings_csv.Fahrenheit(82.0)), None, None),
-    #(
-      "temperature\n22 (canopy)\n",
-      Some(readings_csv.Fahrenheit(22.0)),
-      None,
-      None,
-    ),
-    #(
-      "temp_f,temp_c\n25 degrees C,30\n",
-      Some(readings_csv.Celsius(30.0)),
-      None,
-      None,
-    ),
-    #("temp_f,temp_c\nn/a,28\n", Some(readings_csv.Celsius(28.0)), None, None),
-    #("temp_f,temp_c\n82,28\n", Some(readings_csv.Fahrenheit(82.0)), None, None),
-    #("light\n12000lux\n", None, Some("12000lux"), None),
-    #("light\n\"12,000 lux\"\n", None, Some("12,000 lux"), None),
-    #("light\n12000 lux\n", None, Some("12000 lux"), None),
-    #("ppfd\n450µmol\n", None, None, Some(450.0)),
-    #("light\nn/a\n", None, None, None),
+    #("temperature\n82\n", Temperature(readings_csv.Fahrenheit(82.0))),
+    #("temperature\n-3.5\n", Temperature(readings_csv.Fahrenheit(-3.5))),
+    #("temperature\n+25.0\n", Temperature(readings_csv.Fahrenheit(25.0))),
+    #("temperature\n25.5\n", Temperature(readings_csv.Fahrenheit(25.5))),
+    #("temperature\n25°C\n", Temperature(readings_csv.Celsius(25.0))),
+    #("temperature\n25 °C\n", Temperature(readings_csv.Celsius(25.0))),
+    #("temperature\n25° C\n", Temperature(readings_csv.Celsius(25.0))),
+    #("temp_c\n82°F\n", Temperature(readings_csv.Fahrenheit(82.0))),
+    #("temp_f,temp_c\n25°C,30\n", Temperature(readings_csv.Celsius(30.0))),
+    #("temp_f,temp_c\nn/a,28\n", Temperature(readings_csv.Celsius(28.0))),
+    #("humidity\n60%\n", Humidity(60.0)),
+    #("humidity\n60 %\n", Humidity(60.0)),
+    #("soil moisture\n42%\n", Soil(42.0)),
+    #("ppfd\n450\n", Ppfd(450.0)),
+    #("ppfd\n450.5\n", Ppfd(450.5)),
+    #("light\n12000\n", Light("12000")),
+    #("temperature\n\"25,5 °C\"\n", Rejected),
+    #("temperature\n\"25,5\"\n", Rejected),
+    #("ppfd\n\"12,000\"\n", Rejected),
+    #("light\n\"12,000 lux\"\n", Rejected),
+    #("temperature\n25°C / 77°F\n", Rejected),
+    #("temperature\n25 degrees C (77 F)\n", Rejected),
+    #("temp_c\n77°F / 25°C\n", Rejected),
+    #("ppfd\n1.5e2\n", Rejected),
+    #("ppfd\n1e3\n", Rejected),
+    #("temperature\n.5°C\n", Rejected),
+    #("temperature\n-.5°C\n", Rejected),
+    #("light\n12000lux\n", Rejected),
+    #("ppfd\n450µmol\n", Rejected),
+    #("temperature\n22 (canopy)\n", Rejected),
+    #("temperature\n25 degrees C\n", Rejected),
+    #("temperature\n25C\n", Rejected),
+    #("humidity,temperature\n60,\"25,5\"\n", Rejected),
   ]
   list.each(cases, fn(case_) {
-    let #(csv, temperature, light, ppfd) = case_
-    case csv == "light\nn/a\n" {
-      True -> {
-        assert readings_csv.parse(csv) == Error(readings_csv.NoReadings)
+    let #(csv, expect) = case_
+    case expect {
+      Rejected -> {
+        assert readings_csv.parse(csv) == Error(readings_csv.BadField)
       }
-      False -> {
+      _ -> {
         let assert Ok(rows) = readings_csv.parse(csv)
         let assert [row] = rows
-        assert row.temperature == temperature
-        assert row.light == light
-        assert row.ppfd == ppfd
+        assert_cell(row, expect)
       }
     }
   })
-  let assert Ok(rows) = readings_csv.parse("temp_f,temp_c\n25 degrees C,30\n")
+  let assert Ok(rows) = readings_csv.parse("temp_f,temp_c\n25°C,30\n")
   let rendered = readings_csv.render(rows)
   assert string.contains(rendered, "temperature_c")
   assert !string.contains(rendered, "temperature_f")
+}
+
+fn assert_cell(row: readings_csv.Reading, expect: CellExpect) -> Nil {
+  case expect {
+    Temperature(temperature) -> {
+      assert row.temperature == Some(temperature)
+    }
+    Humidity(value) -> {
+      assert row.humidity_pct == Some(value)
+    }
+    Ppfd(value) -> {
+      assert row.ppfd == Some(value)
+    }
+    Light(value) -> {
+      assert row.light == Some(value)
+    }
+    Soil(value) -> {
+      assert row.soil_moisture_pct == Some(value)
+    }
+    Rejected -> panic as "a rejected cell was parsed"
+  }
 }
 
 pub fn light_without_a_number_is_not_a_reading_test() {
@@ -137,9 +158,6 @@ pub fn light_without_a_number_is_not_a_reading_test() {
   let assert [row] = rows
   assert row.humidity_pct == Some(60.0)
   assert row.light == None
-  let assert Ok(lux) = readings_csv.parse("light\n12000 lux\n")
-  let assert [lux_row] = lux
-  assert lux_row.light == Some("12000 lux")
 }
 
 pub fn fahrenheit_column_wins_when_both_units_are_present_test() {
@@ -159,14 +177,14 @@ pub fn fahrenheit_column_wins_when_both_units_are_present_test() {
 pub fn lux_stays_light_when_ppfd_is_also_present_test() {
   let csv =
     "light,ppfd
-12000 lux,350
+12000,350
 "
   let assert Ok(rows) = readings_csv.parse(csv)
   let assert [row] = rows
-  assert row.light == Some("12000 lux")
+  assert row.light == Some("12000")
   assert row.ppfd == Some(350.0)
   let rendered = readings_csv.render(rows)
-  assert string.contains(rendered, "12000 lux")
+  assert string.contains(rendered, "12000")
   assert string.contains(rendered, "350")
   let assert Ok(again) = readings_csv.parse(rendered)
   assert again == rows
@@ -177,18 +195,12 @@ pub fn attached_temperature_units_are_kept_test() {
     "temperature
 25°C
 82°F
-25C
-82 F
-22 (canopy)
 "
   let assert Ok(rows) = readings_csv.parse(csv)
   assert list.map(rows, fn(row) { row.temperature })
     == [
       Some(readings_csv.Celsius(25.0)),
       Some(readings_csv.Fahrenheit(82.0)),
-      Some(readings_csv.Celsius(25.0)),
-      Some(readings_csv.Fahrenheit(82.0)),
-      Some(readings_csv.Fahrenheit(22.0)),
     ]
 }
 

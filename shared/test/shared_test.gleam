@@ -147,6 +147,24 @@ pub fn file_error_is_announced_on_the_file_control_test() {
   assert !string.contains(does: html, contain: "analysis-error")
 }
 
+pub fn bad_field_is_announced_on_the_file_control_test() {
+  let message =
+    "Write each reading as a number like 82 or 25.5, with one optional unit (°C, °F, %, or kPa)."
+  let model =
+    shell.Model(
+      stage: Some(shell.Flowering),
+      readings: "",
+      csv_name: "tent-readings.csv",
+      api_key: "secret",
+      status: shell.Problem(message),
+      result: None,
+    )
+  let html = shell.view(model) |> element.to_string
+  assert string.contains(does: html, contain: "id=\"file-error\"")
+  assert string.contains(does: html, contain: message)
+  assert !string.contains(does: html, contain: "analysis-error")
+}
+
 pub fn csv_analysis_failure_stays_beside_analyze_test() {
   let assert Ok(product) =
     analysis.product_link(

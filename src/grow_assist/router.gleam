@@ -101,6 +101,8 @@ fn csv_problem(error: readings_csv.CsvError) -> String {
     readings_csv.NoKnownColumn ->
       "That CSV needs a temperature, humidity, light, or soil moisture column."
     readings_csv.TooLarge -> "That CSV is too large."
+    readings_csv.BadField ->
+      "Write each reading as a number like 82 or 25.5, with one optional unit (°C, °F, %, or kPa)."
   }
 }
 

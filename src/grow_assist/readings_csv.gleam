@@ -1,9 +1,8 @@
 //// A tent CSV parsed into rows the recommendation prompt can use.
 ////
 //// Temperature, humidity, light, PPFD, and soil moisture are the columns
-//// the previous app accepted. Light stays light, including a lux unit.
-//// PPFD stays PPFD. Other columns stay on the row. A file that has none
-//// of those columns, or no reading, is rejected.
+//// the previous app accepted. Other columns stay on the row. A file that
+//// has none of those columns, or no reading, is rejected.
 
 import gleam/float
 import gleam/int
@@ -38,6 +37,7 @@ pub type CsvError {
   NoReadings
   NoKnownColumn
   TooLarge
+  BadField
 }
 
 type Column {
@@ -50,10 +50,19 @@ type Column {
   Extra(String)
 }
 
-type Unit {
-  CelsiusUnit
-  FahrenheitUnit
-  NoUnit
+type Suffix {
+  Bare
+  DegC
+  DegF
+  Percent
+}
+
+type Read {
+  Ignore
+  Invalid
+  Temp(Temperature)
+  Amount(Float)
+  Text(String)
 }
 
 pub fn parse_file(path: String) -> Result(List(Reading), CsvError) {
@@ -133,7 +142,27 @@ fn readings_from(
   let columns = list.map(header, column)
   case list.any(columns, known_column) {
     False -> Error(NoKnownColumn)
-    True -> non_empty(list.filter_map(rest, reading_from(_, columns)))
+    True ->
+      case
+        list.try_fold(rest, [], fn(rows, cells) {
+          add_row(rows, cells, columns)
+        })
+      {
+        Error(Nil) -> Error(BadField)
+        Ok(rows) -> non_empty(list.reverse(rows))
+      }
+  }
+}
+
+fn add_row(
+  rows: List(Reading),
+  cells: List(String),
+  columns: List(Column),
+) -> Result(List(Reading), Nil) {
+  case reading_from(cells, columns) {
+    Error(Nil) -> Error(Nil)
+    Ok(None) -> Ok(rows)
+    Ok(Some(reading)) -> Ok([reading, ..rows])
   }
 }
 
@@ -233,11 +262,16 @@ fn alphanumeric(char: String) -> Bool {
 fn reading_from(
   cells: List(String),
   columns: List(Column),
-) -> Result(Reading, Nil) {
+) -> Result(Option(Reading), Nil) {
   let cells = pad(cells, list.length(columns))
-  list.zip(columns, cells)
-  |> list.fold(empty_draft(), apply_cell)
-  |> finish_draft
+  case list.try_fold(list.zip(columns, cells), empty_draft(), apply_cell) {
+    Error(Nil) -> Error(Nil)
+    Ok(draft) ->
+      case finish_draft(draft) {
+        Ok(reading) -> Ok(Some(reading))
+        Error(Nil) -> Ok(None)
+      }
+  }
 }
 
 type Draft {
@@ -280,9 +314,6 @@ fn finish_draft(draft: Draft) -> Result(Reading, Nil) {
   }
 }
 
-// A Fahrenheit column wins when its cell parses as Fahrenheit. An explicit
-// Celsius unit in that column contradicts the column, so the Celsius column
-// is kept instead of being hidden.
 fn preferred_temperature(draft: Draft) -> Option(Temperature) {
   case draft.temp_f, draft.temp_c {
     Some(Celsius(_)), Some(fallback) -> Some(fallback)
@@ -298,17 +329,30 @@ fn pad(cells: List(String), width: Int) -> List(String) {
   }
 }
 
-fn apply_cell(draft: Draft, pair: #(Column, String)) -> Draft {
+fn apply_cell(draft: Draft, pair: #(Column, String)) -> Result(Draft, Nil) {
   let #(column, raw) = pair
   let raw = string.trim(raw)
   case column {
-    TempF -> set_temp_f(draft, parsed_temperature(raw, False))
-    TempC -> set_temp_c(draft, parsed_temperature(raw, True))
-    Humidity -> set_humidity(draft, measured(raw))
-    Ppfd -> set_ppfd(draft, measured(raw))
-    Light -> set_light(draft, raw)
-    Soil -> set_soil(draft, measured(raw))
-    Extra(name) -> set_extra(draft, string.trim(name), raw)
+    Extra(name) -> Ok(set_extra(draft, string.trim(name), raw))
+    _ ->
+      case cell_read(raw, column) {
+        Ignore -> Ok(draft)
+        Invalid -> Error(Nil)
+        Temp(temperature) ->
+          case column {
+            TempF -> Ok(set_temp_f(draft, Ok(temperature)))
+            TempC -> Ok(set_temp_c(draft, Ok(temperature)))
+            _ -> Ok(draft)
+          }
+        Amount(value) ->
+          case column {
+            Humidity -> Ok(set_humidity(draft, Ok(value)))
+            Ppfd -> Ok(set_ppfd(draft, Ok(value)))
+            Soil -> Ok(set_soil(draft, Ok(value)))
+            _ -> Ok(draft)
+          }
+        Text(text) -> Ok(set_light(draft, text))
+      }
   }
 }
 
@@ -341,9 +385,9 @@ fn set_ppfd(draft: Draft, next: Result(Float, Nil)) -> Draft {
 }
 
 fn set_light(draft: Draft, raw: String) -> Draft {
-  case draft.light, measured(raw) {
-    None, Ok(_) -> Draft(..draft, light: Some(raw))
-    _, _ -> draft
+  case draft.light {
+    None -> Draft(..draft, light: Some(raw))
+    Some(_) -> draft
   }
 }
 
@@ -366,208 +410,130 @@ fn set_extra(draft: Draft, name: String, raw: String) -> Draft {
   }
 }
 
-fn parsed_temperature(
-  raw: String,
-  column_is_celsius: Bool,
-) -> Result(Temperature, Nil) {
-  case parse_cell(raw) {
-    Error(Nil) -> Error(Nil)
-    Ok(#(value, unit)) -> Ok(temperature_from(value, unit, column_is_celsius))
-  }
-}
-
-fn temperature_from(
-  value: Float,
-  unit: Unit,
-  column_is_celsius: Bool,
-) -> Temperature {
-  let celsius = case unit {
-    CelsiusUnit -> True
-    FahrenheitUnit -> False
-    NoUnit -> column_is_celsius
-  }
-  case celsius {
-    True -> Celsius(value)
-    False -> Fahrenheit(value)
-  }
-}
-
-fn measured(raw: String) -> Result(Float, Nil) {
-  result.map(parse_cell(raw), fn(cell) {
-    let #(value, _unit) = cell
-    value
-  })
-}
-
-// One reading of a cell: the first number, with thousands separators removed,
-// and any temperature unit written elsewhere in the cell. An explicit unit
-// wins over the column. A cell with no number does not count.
-fn parse_cell(raw: String) -> Result(#(Float, Unit), Nil) {
-  case find_number(string.to_graphemes(strip_thousands(string.trim(raw))), "") {
-    Error(Nil) -> Error(Nil)
-    Ok(#(before, digits, after)) ->
-      case parse_numeric(digits) {
-        Error(Nil) -> Error(Nil)
-        Ok(value) -> Ok(#(value, unit_in(before <> after)))
+fn cell_read(raw: String, column: Column) -> Read {
+  case raw {
+    "" -> Ignore
+    _ ->
+      case strict_decimal(raw) {
+        Error(Nil) ->
+          case list.any(string.to_graphemes(raw), digit) {
+            True -> Invalid
+            False -> Ignore
+          }
+        Ok(#(value, suffix)) -> accepted(column, raw, value, suffix)
       }
   }
 }
 
-fn strip_thousands(text: String) -> String {
-  drop_thousands_commas(string.to_graphemes(text), False, "")
+fn accepted(column: Column, raw: String, value: Float, suffix: Suffix) -> Read {
+  case column, suffix {
+    TempF, Bare -> Temp(Fahrenheit(value))
+    TempC, Bare -> Temp(Celsius(value))
+    TempF, DegC | TempC, DegC -> Temp(Celsius(value))
+    TempF, DegF | TempC, DegF -> Temp(Fahrenheit(value))
+    Humidity, Bare | Humidity, Percent | Soil, Bare | Soil, Percent ->
+      Amount(value)
+    Ppfd, Bare -> Amount(value)
+    Light, Bare -> Text(raw)
+    _, _ -> Invalid
+  }
 }
 
-fn drop_thousands_commas(
+fn strict_decimal(text: String) -> Result(#(Float, Suffix), Nil) {
+  let chars = string.to_graphemes(text)
+  use #(sign, chars) <- result.try(optional_sign(chars))
+  use #(whole, chars) <- result.try(take_digits(chars, ""))
+  use #(fraction, chars) <- result.try(optional_fraction(chars))
+  use suffix <- result.try(one_suffix(skip_spaces(chars)))
+  use value <- result.try(to_float(sign <> whole <> fraction))
+  Ok(#(value, suffix))
+}
+
+fn optional_sign(chars: List(String)) -> Result(#(String, List(String)), Nil) {
+  case chars {
+    ["-", ..rest] -> Ok(#("-", rest))
+    ["+", ..rest] -> Ok(#("", rest))
+    _ -> Ok(#("", chars))
+  }
+}
+
+fn take_digits(
   chars: List(String),
-  prev_digit: Bool,
   acc: String,
-) -> String {
+) -> Result(#(String, List(String)), Nil) {
   case chars {
-    [",", next, ..rest] ->
-      case prev_digit && digit(next) {
-        True -> drop_thousands_commas([next, ..rest], True, acc)
-        False -> drop_thousands_commas([next, ..rest], digit(next), acc <> ",")
-      }
-    [char, ..rest] -> drop_thousands_commas(rest, digit(char), acc <> char)
-    [] -> acc
-  }
-}
-
-fn find_number(
-  chars: List(String),
-  before: String,
-) -> Result(#(String, String, String), Nil) {
-  case chars {
-    [] -> Error(Nil)
-    ["-", next, ..rest] ->
-      case digit(next) {
-        True -> read_number([next, ..rest], "-", before, False)
-        False -> find_number([next, ..rest], before <> "-")
-      }
     [char, ..rest] ->
       case digit(char) {
-        True -> read_number(chars, "", before, False)
-        False -> find_number(rest, before <> char)
+        True -> take_digits(rest, acc <> char)
+        False -> digits_done(acc, chars)
       }
+    _ -> digits_done(acc, chars)
   }
 }
 
-fn read_number(
+fn digits_done(
+  acc: String,
   chars: List(String),
-  digits: String,
-  before: String,
-  dotted: Bool,
-) -> Result(#(String, String, String), Nil) {
-  case chars {
-    [".", ..rest] if !dotted -> read_number(rest, digits <> ".", before, True)
-    [char, ..rest] ->
-      case digit(char) {
-        True -> read_number(rest, digits <> char, before, dotted)
-        False -> finish_number(digits, before, chars)
-      }
-    [] -> finish_number(digits, before, [])
-  }
-}
-
-fn finish_number(
-  digits: String,
-  before: String,
-  after: List(String),
-) -> Result(#(String, String, String), Nil) {
-  case digits == "" || digits == "." || digits == "-" {
+) -> Result(#(String, List(String)), Nil) {
+  case acc == "" {
     True -> Error(Nil)
-    False -> Ok(#(before, digits, string.concat(after)))
+    False -> Ok(#(acc, chars))
   }
 }
 
-fn parse_numeric(digits: String) -> Result(Float, Nil) {
-  let digits = case string.ends_with(digits, ".") {
-    True -> string.drop_end(digits, 1)
-    False -> digits
+fn optional_fraction(
+  chars: List(String),
+) -> Result(#(String, List(String)), Nil) {
+  case chars {
+    [".", ..rest] ->
+      case take_digits(rest, "") {
+        Error(Nil) -> Error(Nil)
+        Ok(#(digits, rest)) -> Ok(#("." <> digits, rest))
+      }
+    _ -> Ok(#("", chars))
   }
+}
+
+fn skip_spaces(chars: List(String)) -> List(String) {
+  case chars {
+    [" ", ..rest] -> skip_spaces(rest)
+    _ -> chars
+  }
+}
+
+fn one_suffix(chars: List(String)) -> Result(Suffix, Nil) {
+  case chars {
+    [] -> Ok(Bare)
+    ["%", ..rest] -> ended(Percent, rest)
+    ["°", " ", letter, ..rest] -> degree(letter, rest)
+    ["°", letter, ..rest] -> degree(letter, rest)
+    _ -> Error(Nil)
+  }
+}
+
+fn degree(letter: String, rest: List(String)) -> Result(Suffix, Nil) {
+  case string.lowercase(letter) {
+    "c" -> ended(DegC, rest)
+    "f" -> ended(DegF, rest)
+    _ -> Error(Nil)
+  }
+}
+
+fn ended(suffix: Suffix, rest: List(String)) -> Result(Suffix, Nil) {
+  case rest {
+    [] -> Ok(suffix)
+    _ -> Error(Nil)
+  }
+}
+
+fn to_float(digits: String) -> Result(Float, Nil) {
   float.parse(digits)
   |> result.or(result.map(int.parse(digits), int.to_float))
-}
-
-fn unit_in(rest: String) -> Unit {
-  let words = words_of(rest)
-  case list.any(words, celsius_word), list.any(words, fahrenheit_word) {
-    True, False -> CelsiusUnit
-    False, True -> FahrenheitUnit
-    _, _ -> NoUnit
-  }
-}
-
-fn celsius_word(word: String) -> Bool {
-  word == "c" || word == "celsius"
-}
-
-fn fahrenheit_word(word: String) -> Bool {
-  word == "f" || word == "fahrenheit"
-}
-
-fn words_of(text: String) -> List(String) {
-  collect_words(string.to_graphemes(string.lowercase(text)), "", [])
-}
-
-fn collect_words(
-  chars: List(String),
-  current: String,
-  acc: List(String),
-) -> List(String) {
-  case chars {
-    [] ->
-      case current == "" {
-        True -> list.reverse(acc)
-        False -> list.reverse([current, ..acc])
-      }
-    [char, ..rest] ->
-      case letter(char) {
-        True -> collect_words(rest, current <> char, acc)
-        False ->
-          case current == "" {
-            True -> collect_words(rest, "", acc)
-            False -> collect_words(rest, "", [current, ..acc])
-          }
-      }
-  }
 }
 
 fn digit(char: String) -> Bool {
   case char {
     "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" -> True
-    _ -> False
-  }
-}
-
-fn letter(char: String) -> Bool {
-  case char {
-    "a"
-    | "b"
-    | "c"
-    | "d"
-    | "e"
-    | "f"
-    | "g"
-    | "h"
-    | "i"
-    | "j"
-    | "k"
-    | "l"
-    | "m"
-    | "n"
-    | "o"
-    | "p"
-    | "q"
-    | "r"
-    | "s"
-    | "t"
-    | "u"
-    | "v"
-    | "w"
-    | "x"
-    | "y"
-    | "z" -> True
     _ -> False
   }
 }
