@@ -66,6 +66,32 @@ pub fn aliases_and_celsius_marker_are_accepted_test() {
   assert again == rows
 }
 
+pub fn light_without_a_number_is_not_a_reading_test() {
+  assert readings_csv.parse("light\nn/a\n") == Error(readings_csv.NoReadings)
+  assert readings_csv.parse("lux\n-\n") == Error(readings_csv.NoReadings)
+  let assert Ok(rows) = readings_csv.parse("humidity,light\n60,n/a\n")
+  let assert [row] = rows
+  assert row.humidity_pct == Some(60.0)
+  assert row.light == None
+  let assert Ok(lux) = readings_csv.parse("light\n12000 lux\n")
+  let assert [lux_row] = lux
+  assert lux_row.light == Some("12000 lux")
+}
+
+pub fn fahrenheit_column_wins_when_both_units_are_present_test() {
+  let assert Ok(celsius_first) = readings_csv.parse("temp_c,temp_f\n28,82\n")
+  let assert [row] = celsius_first
+  assert row.temperature == Some(readings_csv.Fahrenheit(82.0))
+  let rendered = readings_csv.render(celsius_first)
+  assert string.contains(rendered, "temperature_f")
+  assert !string.contains(rendered, "temperature_c")
+  let assert Ok(fahrenheit_first) = readings_csv.parse("temp_f,temp_c\n82,28\n")
+  assert fahrenheit_first == celsius_first
+  let assert Ok(celsius_only) = readings_csv.parse("temp_c\n28\n")
+  let assert [only] = celsius_only
+  assert only.temperature == Some(readings_csv.Celsius(28.0))
+}
+
 pub fn lux_stays_light_when_ppfd_is_also_present_test() {
   let csv =
     "light,ppfd

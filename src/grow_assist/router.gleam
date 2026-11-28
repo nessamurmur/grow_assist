@@ -97,7 +97,7 @@ fn form_value(values: List(#(String, String)), name: String) -> String {
 fn csv_problem(error: readings_csv.CsvError) -> String {
   case error {
     readings_csv.Unreadable -> "That file is not a readable CSV."
-    readings_csv.NoReadings -> "That CSV has no readings."
+    readings_csv.NoReadings -> "Paste a few readings."
     readings_csv.NoKnownColumn ->
       "That CSV needs a temperature, humidity, light, or soil moisture column."
     readings_csv.TooLarge -> "That CSV is too large."

@@ -79,12 +79,83 @@ pub fn view(model: Model) -> Element(Msg) {
   ])
 }
 
+fn missing_readings() -> String {
+  "Paste a few readings."
+}
+
+fn waiting_copy() -> Element(Msg) {
+  html.p([attribute.class("placeholder")], [
+    html.text("Your AI recommendations will appear here..."),
+  ])
+}
+
+fn readings_group(model: Model) -> Element(Msg) {
+  let error = readings_error(model)
+  html.div([attribute.class("form-group")], [
+    html.label([attribute.for("readings")], [html.text("Readings")]),
+    html.textarea(readings_attributes(model, error), ""),
+    readings_message(error),
+  ])
+}
+
+fn readings_error(model: Model) -> Option(String) {
+  case model.csv_name == "", model.status {
+    True, Problem(message) ->
+      case message == missing_readings() {
+        True -> Some(message)
+        False -> None
+      }
+    _, _ -> None
+  }
+}
+
+fn readings_attributes(
+  model: Model,
+  error: Option(String),
+) -> List(attribute.Attribute(Msg)) {
+  let base = [
+    attribute.id("readings"),
+    attribute.placeholder(
+      "Paste a few readings, for example: 82 F, 68% RH, VPD 1.4",
+    ),
+    attribute.rows(8),
+    attribute.value(model.readings),
+    event.on_input(ReadingsChanged),
+  ]
+  case readings_described_by(model, error) {
+    None -> base
+    Some(id) -> [
+      attribute.attribute("aria-invalid", "true"),
+      attribute.attribute("aria-describedby", id),
+      ..base
+    ]
+  }
+}
+
+fn readings_described_by(
+  model: Model,
+  error: Option(String),
+) -> Option(String) {
+  case error, paste_server_error(model) {
+    Some(_), _ -> Some("readings-error")
+    None, Some(_) -> Some("analysis-error")
+    None, None -> None
+  }
+}
+
+fn readings_message(error: Option(String)) -> Element(Msg) {
+  case error {
+    None -> html.text("")
+    Some(message) -> announced("readings-error", "field-error", message)
+  }
+}
+
 fn ready(model: Model) -> Result(Nil, String) {
   case model.stage {
     None -> Error("Choose a growth stage.")
     Some(_) ->
       case string.trim(model.readings) == "" && model.csv_name == "" {
-        True -> Error("Paste a few readings.")
+        True -> Error(missing_readings())
         False ->
           case string.trim(model.api_key) == "" {
             True -> Error("Paste an API key.")
@@ -139,21 +210,7 @@ fn form(model: Model) -> Element(Msg) {
       ),
     ]),
     csv_upload(model),
-    html.div([attribute.class("form-group")], [
-      html.label([attribute.for("readings")], [html.text("Readings")]),
-      html.textarea(
-        [
-          attribute.id("readings"),
-          attribute.placeholder(
-            "Paste a few readings, for example: 82 F, 68% RH, VPD 1.4",
-          ),
-          attribute.rows(8),
-          attribute.value(model.readings),
-          event.on_input(ReadingsChanged),
-        ],
-        "",
-      ),
-    ]),
+    readings_group(model),
     html.div([attribute.class("form-group")], [
       html.label([attribute.for("api-key")], [html.text("API key")]),
       html.input([
@@ -189,16 +246,10 @@ fn form(model: Model) -> Element(Msg) {
 }
 
 fn csv_upload(model: Model) -> Element(Msg) {
+  let error = file_error(model)
   html.div([], [
     html.div([attribute.class("file-upload-wrapper")], [
-      html.input([
-        attribute.id("readings-file"),
-        attribute.class("file-input"),
-        attribute.type_("file"),
-        attribute.name("csv"),
-        attribute.accept([".csv", "text/csv"]),
-        event.on_change(CsvChosen),
-      ]),
+      html.input(file_attributes(error)),
       html.label(
         [
           attribute.for("readings-file"),
@@ -219,8 +270,71 @@ fn csv_upload(model: Model) -> Element(Msg) {
         ],
       ),
     ]),
+    file_message(error),
     chosen_file(model),
   ])
+}
+
+fn file_attributes(error: Option(String)) -> List(attribute.Attribute(Msg)) {
+  let base = [
+    attribute.id("readings-file"),
+    attribute.class("file-input"),
+    attribute.type_("file"),
+    attribute.name("csv"),
+    attribute.accept([".csv", "text/csv"]),
+    event.on_change(CsvChosen),
+  ]
+  case error {
+    None -> base
+    Some(_) -> [
+      attribute.attribute("aria-invalid", "true"),
+      attribute.attribute("aria-describedby", "file-error"),
+      ..base
+    ]
+  }
+}
+
+fn file_message(error: Option(String)) -> Element(Msg) {
+  case error {
+    None -> html.text("")
+    Some(message) -> announced("file-error", "field-error", message)
+  }
+}
+
+fn file_error(model: Model) -> Option(String) {
+  case model.csv_name != "", model.status {
+    True, Problem(message) -> control_message(message)
+    _, _ -> None
+  }
+}
+
+fn paste_server_error(model: Model) -> Option(String) {
+  case model.csv_name == "", model.status {
+    True, Problem(message) ->
+      case message == missing_readings() {
+        True -> None
+        False -> control_message(message)
+      }
+    _, _ -> None
+  }
+}
+
+fn control_message(message: String) -> Option(String) {
+  case message {
+    "Choose a growth stage." | "Paste an API key." -> None
+    _ -> Some(message)
+  }
+}
+
+fn announced(id: String, class: String, message: String) -> Element(Msg) {
+  html.p(
+    [
+      attribute.id(id),
+      attribute.class(class),
+      attribute.attribute("aria-live", "polite"),
+    ],
+    [html.text(message)],
+  )
 }
 
 fn chosen_file(model: Model) -> Element(Msg) {
@@ -278,23 +392,27 @@ fn selected(current: Option(Stage), stage: Stage) -> String {
 
 fn recommendations(model: Model) -> Element(Msg) {
   html.section([attribute.class("response-section")], [
-    html.h2([], [html.text("AI Recommendations")]),
+    html.h2(
+      [attribute.id("results-heading"), attribute.attribute("tabindex", "-1")],
+      [html.text("AI Recommendations")],
+    ),
     html.div([attribute.class("response-container")], [response_body(model)]),
   ])
 }
 
 fn response_body(model: Model) -> Element(Msg) {
   case model.status {
-    Waiting ->
-      html.p([attribute.class("placeholder")], [
-        html.text("Your AI recommendations will appear here..."),
-      ])
+    Waiting -> waiting_copy()
     Loading ->
       html.p([attribute.class("analysis-loading")], [
         html.text("Analyzing your tent…"),
       ])
     Problem(message) ->
-      html.p([attribute.class("analysis-error")], [html.text(message)])
+      case readings_error(model), file_error(model) {
+        Some(_), _ -> waiting_copy()
+        _, Some(_) -> waiting_copy()
+        None, None -> announced("analysis-error", "analysis-error", message)
+      }
     Ready(response) -> recommendation_result(response)
   }
 }

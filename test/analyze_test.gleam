@@ -98,6 +98,19 @@ pub fn post_csv_returns_a_recommendation_test() {
   assert !string.contains(body, "test-key")
 }
 
+pub fn csv_without_a_number_is_the_empty_paste_error_test() {
+  let response =
+    router.handle(
+      post_csv("test-key", "light\nn/a\n"),
+      fn(_system, _user, _api_key) {
+        panic as "a file with no readings was analyzed"
+      },
+    )
+  assert response.status == 400
+  let assert wisp.Text(body) = response.body
+  assert string.contains(body, "Paste a few readings.")
+}
+
 pub fn csv_garbage_is_a_visible_error_test() {
   let response =
     router.handle(

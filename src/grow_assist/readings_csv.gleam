@@ -235,24 +235,58 @@ fn reading_from(
   columns: List(Column),
 ) -> Result(Reading, Nil) {
   let cells = pad(cells, list.length(columns))
-  let reading =
-    list.zip(columns, cells)
-    |> list.fold(empty_reading(), apply_cell)
-  case has_known(reading) {
-    True -> Ok(reading)
-    False -> Error(Nil)
-  }
+  list.zip(columns, cells)
+  |> list.fold(empty_draft(), apply_cell)
+  |> finish_draft
 }
 
-fn empty_reading() -> Reading {
-  Reading(
-    temperature: None,
+type Draft {
+  Draft(
+    temp_f: Option(Temperature),
+    temp_c: Option(Temperature),
+    humidity_pct: Option(Float),
+    ppfd: Option(Float),
+    light: Option(String),
+    soil_moisture_pct: Option(Float),
+    extras: List(#(String, String)),
+  )
+}
+
+fn empty_draft() -> Draft {
+  Draft(
+    temp_f: None,
+    temp_c: None,
     humidity_pct: None,
     ppfd: None,
     light: None,
     soil_moisture_pct: None,
     extras: [],
   )
+}
+
+fn finish_draft(draft: Draft) -> Result(Reading, Nil) {
+  let reading =
+    Reading(
+      temperature: preferred_temperature(draft),
+      humidity_pct: draft.humidity_pct,
+      ppfd: draft.ppfd,
+      light: draft.light,
+      soil_moisture_pct: draft.soil_moisture_pct,
+      extras: draft.extras,
+    )
+  case has_known(reading) {
+    True -> Ok(reading)
+    False -> Error(Nil)
+  }
+}
+
+// A file that exports both units describes one reading. Fahrenheit is the
+// column the prompt keeps.
+fn preferred_temperature(draft: Draft) -> Option(Temperature) {
+  case draft.temp_f {
+    Some(temperature) -> Some(temperature)
+    None -> draft.temp_c
+  }
 }
 
 fn pad(cells: List(String), width: Int) -> List(String) {
@@ -262,69 +296,70 @@ fn pad(cells: List(String), width: Int) -> List(String) {
   }
 }
 
-fn apply_cell(reading: Reading, pair: #(Column, String)) -> Reading {
+fn apply_cell(draft: Draft, pair: #(Column, String)) -> Draft {
   let #(column, raw) = pair
   let raw = string.trim(raw)
   case column {
-    TempF -> set_temperature(reading, parsed_temperature(raw, False))
-    TempC -> set_temperature(reading, parsed_temperature(raw, True))
-    Humidity -> set_humidity(reading, parse_number(raw))
-    Ppfd -> set_ppfd(reading, parse_number(raw))
-    Light -> set_light(reading, raw)
-    Soil -> set_soil(reading, parse_number(raw))
-    Extra(name) -> set_extra(reading, string.trim(name), raw)
+    TempF -> set_temp_f(draft, parsed_temperature(raw, False))
+    TempC -> set_temp_c(draft, parsed_temperature(raw, True))
+    Humidity -> set_humidity(draft, parse_number(raw))
+    Ppfd -> set_ppfd(draft, parse_number(raw))
+    Light -> set_light(draft, raw)
+    Soil -> set_soil(draft, parse_number(raw))
+    Extra(name) -> set_extra(draft, string.trim(name), raw)
   }
 }
 
-fn set_temperature(
-  reading: Reading,
-  next: Result(Temperature, Nil),
-) -> Reading {
-  case reading.temperature, next {
-    None, Ok(temperature) -> Reading(..reading, temperature: Some(temperature))
-    _, _ -> reading
+fn set_temp_f(draft: Draft, next: Result(Temperature, Nil)) -> Draft {
+  case draft.temp_f, next {
+    None, Ok(temperature) -> Draft(..draft, temp_f: Some(temperature))
+    _, _ -> draft
   }
 }
 
-fn set_humidity(reading: Reading, next: Result(Float, Nil)) -> Reading {
-  case reading.humidity_pct, next {
-    None, Ok(value) -> Reading(..reading, humidity_pct: Some(value))
-    _, _ -> reading
+fn set_temp_c(draft: Draft, next: Result(Temperature, Nil)) -> Draft {
+  case draft.temp_c, next {
+    None, Ok(temperature) -> Draft(..draft, temp_c: Some(temperature))
+    _, _ -> draft
   }
 }
 
-fn set_ppfd(reading: Reading, next: Result(Float, Nil)) -> Reading {
-  case reading.ppfd, next {
-    None, Ok(value) -> Reading(..reading, ppfd: Some(value))
-    _, _ -> reading
+fn set_humidity(draft: Draft, next: Result(Float, Nil)) -> Draft {
+  case draft.humidity_pct, next {
+    None, Ok(value) -> Draft(..draft, humidity_pct: Some(value))
+    _, _ -> draft
   }
 }
 
-fn set_light(reading: Reading, raw: String) -> Reading {
-  case reading.light, raw == "" {
-    None, False -> Reading(..reading, light: Some(raw))
-    _, _ -> reading
+fn set_ppfd(draft: Draft, next: Result(Float, Nil)) -> Draft {
+  case draft.ppfd, next {
+    None, Ok(value) -> Draft(..draft, ppfd: Some(value))
+    _, _ -> draft
   }
 }
 
-fn set_soil(reading: Reading, next: Result(Float, Nil)) -> Reading {
-  case reading.soil_moisture_pct, next {
-    None, Ok(value) -> Reading(..reading, soil_moisture_pct: Some(value))
-    _, _ -> reading
+fn set_light(draft: Draft, raw: String) -> Draft {
+  case draft.light, parse_number(raw) {
+    None, Ok(_) -> Draft(..draft, light: Some(raw))
+    _, _ -> draft
   }
 }
 
-fn set_extra(reading: Reading, name: String, raw: String) -> Reading {
+fn set_soil(draft: Draft, next: Result(Float, Nil)) -> Draft {
+  case draft.soil_moisture_pct, next {
+    None, Ok(value) -> Draft(..draft, soil_moisture_pct: Some(value))
+    _, _ -> draft
+  }
+}
+
+fn set_extra(draft: Draft, name: String, raw: String) -> Draft {
   case name == "" || raw == "" {
-    True -> reading
+    True -> draft
     False ->
-      case list.key_find(reading.extras, name) {
-        Ok(_) -> reading
+      case list.key_find(draft.extras, name) {
+        Ok(_) -> draft
         Error(Nil) ->
-          Reading(
-            ..reading,
-            extras: list.append(reading.extras, [#(name, raw)]),
-          )
+          Draft(..draft, extras: list.append(draft.extras, [#(name, raw)]))
       }
   }
 }

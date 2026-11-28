@@ -37,3 +37,10 @@ export function postCsv(url, stage, apiKey) {
     return [response.status, await response.text()]
   })
 }
+
+export function focusResultsHeading() {
+  const heading = document.getElementById("results-heading")
+  if (heading instanceof HTMLElement) {
+    heading.focus()
+  }
+}
