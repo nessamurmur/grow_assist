@@ -31,6 +31,7 @@ pub fn home_page_returns_shell_test() {
     does: html,
     contain: "Your AI recommendations will appear here...",
   )
+  assert string.contains(does: html, contain: "/static/tokens.css")
   assert string.contains(does: html, contain: "/static/styles.css")
   assert string.contains(does: html, contain: "/static/client.js")
   assert string.contains(does: html, contain: "Seedling")
@@ -267,6 +268,27 @@ pub fn stylesheet_is_served_test() {
   assert response.status == 200
   let assert Ok(content_type) = list.key_find(response.headers, "content-type")
   assert string.contains(does: content_type, contain: "text/css")
+}
+
+pub fn served_tokens_match_the_dark_build_test() {
+  let response =
+    router.handle_request(simulate.request(http.Get, "/static/tokens.css"))
+  assert response.status == 200
+  let assert Ok(content_type) = list.key_find(response.headers, "content-type")
+  assert string.contains(does: content_type, contain: "text/css")
+  let assert Ok(priv) = wisp.priv_directory("grow_assist")
+  let assert Ok(served) = simplifile.read(priv <> "/static/tokens.css")
+  let assert Ok(built) = simplifile.read(token_build_path(priv))
+  assert served == built
+}
+
+fn token_build_path(priv: String) -> String {
+  let repo = case string.ends_with(priv, "/build/dev/erlang/grow_assist/priv") {
+    True ->
+      string.drop_end(priv, string.length("/build/dev/erlang/grow_assist/priv"))
+    False -> string.drop_end(priv, string.length("/priv"))
+  }
+  repo <> "/design/tokens/build/dark.css"
 }
 
 pub fn catalog_csv_is_present_test() {
