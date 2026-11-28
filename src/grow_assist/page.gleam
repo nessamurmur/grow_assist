@@ -15,6 +15,10 @@ pub fn shell_document() -> String {
         html.title([], "Grow Assist"),
         html.link([
           attribute.rel("stylesheet"),
+          attribute.href("/static/tokens.css"),
+        ]),
+        html.link([
+          attribute.rel("stylesheet"),
           attribute.href("/static/styles.css"),
         ]),
         html.script(

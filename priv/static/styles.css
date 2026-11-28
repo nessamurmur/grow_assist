@@ -17,7 +17,7 @@
     --text-primary: #f1f5f9;
     --text-secondary: #cbd5e1;
     --text-muted: #94a3b8;
-    --border: #334155;
+    --border: var(--semantic-color-shell-border);
     --shadow: rgba(0, 0, 0, 0.3);
     --radius: 12px;
     --spacing: 1.5rem;
@@ -115,14 +115,6 @@ textarea {
     font-size: 1rem;
     font-family: inherit;
     resize: vertical;
-    transition: all 0.2s ease;
-}
-
-textarea:focus,
-input:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
 }
 
 input[type="password"],
@@ -178,11 +170,11 @@ textarea::placeholder {
 
 .stage-card {
     background: var(--background);
-    border: 2px solid var(--border);
+    border: var(--primitive-border-field) solid var(--component-stage-border);
     border-radius: 12px;
     padding: 1.5rem 1rem;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: transform 0.3s ease, border-color 0.3s ease;
     text-align: center;
     position: relative;
     overflow: hidden;
@@ -208,8 +200,8 @@ textarea::placeholder {
 }
 
 .stage-card[data-selected="true"] {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2);
+    border-width: var(--primitive-border-accent);
+    border-color: var(--component-stage-selected);
 }
 
 .stage-card[data-selected="true"]::before {
@@ -351,14 +343,14 @@ small {
 .btn-primary {
     width: 100%;
     padding: 1rem 2rem;
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
-    color: white;
+    background: var(--component-analyze-fill);
+    color: var(--component-analyze-text);
     border: none;
     border-radius: 8px;
     font-size: 1rem;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.3s ease;
+    transition: transform 0.3s ease;
     box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
 }
 
@@ -699,4 +691,35 @@ footer {
 
 ::-webkit-scrollbar-thumb:hover {
     background: var(--surface-hover);
+}
+
+textarea:focus-visible,
+input:focus-visible,
+.stage-card:focus-visible,
+.btn-primary:focus-visible {
+    outline: 3px solid var(--component-focus-ring);
+    outline-offset: 2px;
+    box-shadow: var(--component-focus-gapShadow), var(--component-focus-ringShadow);
+}
+
+@media (forced-colors: active) {
+    textarea:focus-visible,
+    input:focus-visible,
+    .stage-card:focus-visible,
+    .btn-primary:focus-visible {
+        outline-color: Highlight;
+        box-shadow: none;
+    }
+
+    .stage-card[data-selected="true"] {
+        border-color: Highlight;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition-duration: 0s !important;
+    }
 }

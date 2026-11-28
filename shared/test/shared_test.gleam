@@ -101,6 +101,14 @@ pub fn server_problem_stays_beside_analyze_and_keeps_readings_test() {
   assert !string.contains(does: html, contain: "readings-error")
 }
 
+pub fn stage_emoji_is_hidden_from_the_name_test() {
+  let html = shell.view(shell.initial_model()) |> element.to_string
+  assert string.contains(does: html, contain: "aria-hidden=\"true\"")
+  assert string.contains(does: html, contain: "aria-label=\"Seedling\"")
+  assert string.contains(does: html, contain: "aria-label=\"Vegetation\"")
+  assert string.contains(does: html, contain: "aria-label=\"Flowering\"")
+}
+
 pub fn results_heading_is_in_the_document_test() {
   let html = shell.view(shell.initial_model()) |> element.to_string
   assert string.contains(does: html, contain: "id=\"results-heading\"")
