@@ -1102,7 +1102,7 @@
           "$description": "Recommendation surface. CSS --surface-hover."
         },
         "text": {
-          "$value": "{primitive.color.slate.900}",
+          "$value": "{primitive.color.slate.100}",
           "$description": "Primary text. CSS --text-primary."
         },
         "textSecondary": {
