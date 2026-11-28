@@ -130,13 +130,13 @@ The script builds `priv/static/client.js`, starts `gleam run` on port 8080 in it
 
 ## Token contrast
 
-From the repository root, with Node 22:
+From the repository root, with the Gleam toolchain on `PATH`:
 
 ```sh
-node design/tokens/scripts/check_tokens.mjs
+scripts/token-gate.sh
 ```
 
-The script resolves the token files and exits non-zero when a semantic pair, a focus surface, or a served stylesheet row fails. It does not need the Gleam toolchain and it does not read an API key. The `tokens` job runs this command and uploads the log with the contrast reports. A failure there blocks merge and the Fly deploy.
+`scripts/token-gate.sh` serves the app and runs the script against `http://127.0.0.1:8080`. The script exits non-zero when a semantic pair, a focus surface, or the served stylesheet fails. A served failure is a missing two-band focus rule, a `var()` name the token JSON does not define, or `/static/tokens.css` differing from that JSON. It does not read an API key. The `tokens` job runs this command and uploads the log with the contrast reports. A failure there blocks merge and the Fly deploy.
 
 ## Docker image
 

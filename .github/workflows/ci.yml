@@ -96,18 +96,40 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Set up Gleam, OTP, Elixir, and rebar3
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29.1.1"
+          elixir-version: "1.20.5"
+          gleam-version: "1.19.2"
+          rebar3-version: "3.28.0"
+          version-type: strict
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
+      - name: Cache package builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/packages
+            shared/build/packages
+            client/build/packages
+          key: otp-29.1.1-elixir-1.20.5-gleam-1.19.2-tokens-${{ hashFiles('manifest.toml', 'shared/manifest.toml', 'client/manifest.toml') }}
+          restore-keys: |
+            otp-29.1.1-elixir-1.20.5-gleam-1.19.2-tokens-
+
       - name: Check reported failures exit
-        run: node design/tokens/scripts/check_tokens_exit.test.mjs
+        run: |
+          node design/tokens/scripts/check_tokens_exit.test.mjs
+          node design/tokens/scripts/check_tokens_served.test.mjs
 
       - name: Check design-token contrast
         run: |
           set +e
-          node design/tokens/scripts/check_tokens.mjs > design/tokens/build/check-tokens.log 2>&1
+          scripts/token-gate.sh > design/tokens/build/check-tokens.log 2>&1
           status=$?
           set -e
           cat design/tokens/build/check-tokens.log

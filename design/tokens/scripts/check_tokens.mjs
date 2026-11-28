@@ -548,7 +548,67 @@ export function exitStatus({ stylesheetFails, focusFails, pairFails }) {
   return 0;
 }
 
-function main() {
+const twoBandFocus =
+  "textarea:focus-visible,input:focus-visible,.stage-card:focus-visible,.btn-primary:focus-visible{outline:3pxsolidvar(--component-focus-ring);outline-offset:2px;box-shadow:var(--component-focus-gapShadow),var(--component-focus-ringShadow);}";
+const forcedFocus =
+  "@media(forced-colors:active){textarea:focus-visible,input:focus-visible,.stage-card:focus-visible,.btn-primary:focus-visible{outline-color:Highlight;box-shadow:none;";
+
+const requiredTokens = [
+  "--component-focus-ring",
+  "--component-focus-gapShadow",
+  "--component-focus-ringShadow",
+];
+
+function compactCss(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
+}
+
+export function definedProperties(css) {
+  const names = new Set();
+  for (const match of css.matchAll(/(?:^|[;{}\s])(--[A-Za-z0-9-]+)\s*:/g)) names.add(match[1]);
+  return names;
+}
+
+export function missingFocusRules(css) {
+  const flat = compactCss(css);
+  const missing = [];
+  if (!flat.includes(twoBandFocus)) missing.push("two-band focus ring on textarea, input, stage card, and Analyze");
+  if (!flat.includes(forcedFocus)) missing.push("forced-colours focus ring");
+  return missing;
+}
+
+export function servedFailures({ styles, tokens, generated }) {
+  const failures = [];
+  if (tokens.replace(/\r\n/g, "\n") !== generated.replace(/\r\n/g, "\n")) {
+    failures.push("served /static/tokens.css does not match the token JSON");
+  }
+  const defined = new Set([...definedProperties(generated), ...definedProperties(styles)]);
+  const seen = new Set();
+  for (const match of styles.matchAll(/var\(\s*(--[A-Za-z0-9-]+)/g)) {
+    const name = match[1];
+    if (defined.has(name) || seen.has(name)) continue;
+    seen.add(name);
+    failures.push(`var(${name}) is not defined in the token JSON or the stylesheet`);
+  }
+  const tokenProps = definedProperties(generated);
+  for (const name of requiredTokens) {
+    if (!tokenProps.has(name)) failures.push(`${name} is missing from the token JSON`);
+  }
+  for (const rule of missingFocusRules(styles)) failures.push(`missing focus rule: ${rule}`);
+  return failures;
+}
+
+export async function readServedSheet(base) {
+  async function read(path) {
+    const url = new URL(path, base);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+    return response.text();
+  }
+  return { styles: await read("/static/styles.css"), tokens: await read("/static/tokens.css") };
+}
+
+async function main() {
   selfCheck();
   const { dark: darkTree, light: lightTree } = loadResolver();
   proveAlphaComposite(darkTree);
@@ -560,7 +620,8 @@ function main() {
   requireDeclaredBackground(darkTree);
   requireDeclaredBackground(lightTree);
   mkdirSync(buildDir, { recursive: true });
-  writeFileSync(join(buildDir, "dark.css"), themeCss(darkTree));
+  const generatedDark = themeCss(darkTree);
+  writeFileSync(join(buildDir, "dark.css"), generatedDark);
   writeFileSync(join(buildDir, "light.css"), themeCss(lightTree));
   const dark = contrastReport("dark", darkTree);
   const lightReport = contrastReport("light", lightTree);
@@ -580,11 +641,6 @@ function main() {
     join(buildDir, "stylesheet-contrast.tsv"),
     "pair\tkind\tbar\tratio\tLc\tresult\ttext\tbackground\n" + currentBody + "\n",
   );
-  const stylesheetFailed = current.filter((row) => !row.pass);
-  console.log("stylesheet fails", stylesheetFailed.length);
-  for (const row of stylesheetFailed) {
-    console.log(`FAIL stylesheet ${row.name} ${row.ratio} bar ${row.bar}`);
-  }
   const darkFocus = focusMatrix("dark", darkTree);
   const lightFocus = focusMatrix("light", lightTree);
   const focusRows = [...darkFocus.rows, ...lightFocus.rows];
@@ -607,17 +663,24 @@ function main() {
   for (const row of rows.filter((row) => !row.pass)) {
     console.log(`FAIL ${row.theme} ${row.name} ${row.ratio} Lc ${row.lc} bar ${row.bar}`);
   }
-  if (
-    exitStatus({
-      stylesheetFails: stylesheetFailed.length,
-      focusFails: focusFailed,
-      pairFails: pairFailed,
-    })
-  ) {
+  const base = process.env.GROW_ASSIST_URL ?? `http://127.0.0.1:${process.env.PORT ?? "8080"}`;
+  let served = [];
+  try {
+    const { styles, tokens } = await readServedSheet(base);
+    served = servedFailures({ styles, tokens, generated: generatedDark });
+  } catch (error) {
+    served = [error instanceof Error ? error.message : String(error)];
+  }
+  console.log("stylesheet fails", served.length);
+  for (const line of served) console.log(`FAIL served ${line}`);
+  if (exitStatus({ stylesheetFails: served.length, focusFails: focusFailed, pairFails: pairFailed })) {
     process.exit(1);
   }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-  main();
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
 }
