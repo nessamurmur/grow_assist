@@ -32,30 +32,17 @@ export type IncompleteContrastReview = {
 type AllowRule = {
   target: string
   cause: string
+  htmlIncludes?: string
   reason: string
 }
 
 const stage =
   "stage-card ::before gradient overlay (heuristic review 2026-11)"
 
-const stageTargets = [
-  'button[data-selected="true"] > .stage-name',
-  'button[data-selected="true"] > .stage-vpd',
-  'button[data-selected="true"] > .stage-details > span:nth-child(1)',
-  'button[data-selected="true"] > .stage-details > span:nth-child(2)',
-  '.stage-card[data-selected="false"]:nth-child(1) > .stage-name',
-  '.stage-card[data-selected="false"]:nth-child(1) > .stage-vpd',
-  '.stage-card[data-selected="false"]:nth-child(1) > .stage-details > span:nth-child(1)',
-  '.stage-card[data-selected="false"]:nth-child(1) > .stage-details > span:nth-child(2)',
-  '.stage-card[data-selected="false"]:nth-child(2) > .stage-name',
-  '.stage-card[data-selected="false"]:nth-child(2) > .stage-vpd',
-  '.stage-card[data-selected="false"]:nth-child(2) > .stage-details > span:nth-child(1)',
-  '.stage-card[data-selected="false"]:nth-child(2) > .stage-details > span:nth-child(2)',
-  '.stage-card[data-selected="false"]:nth-child(3) > .stage-name',
-  '.stage-card[data-selected="false"]:nth-child(3) > .stage-vpd',
-  '.stage-card[data-selected="false"]:nth-child(3) > .stage-details > span:nth-child(1)',
-  '.stage-card[data-selected="false"]:nth-child(3) > .stage-details > span:nth-child(2)',
-]
+const stageParts = [".stage-name", ".stage-vpd", ".stage-details > span:nth-child(1)", ".stage-details > span:nth-child(2)"]
+const stageTargets = ["Seedling", "Vegetation", "Flowering"].flatMap((name) =>
+  stageParts.map((part) => `button[aria-label="${name}"] > ${part}`),
+)
 
 export const incompleteContrastAllowlist: readonly AllowRule[] = [
   {
@@ -88,6 +75,13 @@ export const incompleteContrastAllowlist: readonly AllowRule[] = [
     cause: "gradient",
     reason: "product link background gradient (NES-176 axe-results)",
   },
+  {
+    target: "a",
+    cause: "gradient",
+    htmlIncludes: 'class="product-link"',
+    reason:
+      "product link when it is the only anchor, so axe names the target a (NES-176 axe-results)",
+  },
 ]
 
 const undetermined = "could not be determined"
@@ -101,7 +95,9 @@ export function reviewIncompleteContrast(
     const serious = node.impact === "serious" || node.impact === "critical"
     if (!serious) continue
     const rule = incompleteContrastAllowlist.find(
-      (item) => item.target === node.target,
+      (item) =>
+        item.target === node.target &&
+        (item.htmlIncludes === undefined || node.html.includes(item.htmlIncludes)),
     )
     const unresolved = node.messages.some(
       (message) =>

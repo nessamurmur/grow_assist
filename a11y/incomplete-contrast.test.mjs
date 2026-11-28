@@ -24,6 +24,12 @@ const product = review(
 assert.equal(product.blocking.length, 0, "the product-link class stays allowed")
 assert.equal(product.allowed[0].target, ".product-link")
 
+const onlyAnchor = review(
+  node("a", [gradient], '<a class="product-link" href="https://example.test">View product</a>'),
+)
+assert.equal(onlyAnchor.blocking.length, 0, "the only anchor is the product link")
+assert.equal(onlyAnchor.allowed[0].target, "a")
+
 const warning = review(
   node('.stage-card > .stage-warning', [pseudo], "<span>Check the leaves</span>"),
 )
@@ -31,7 +37,7 @@ assert.equal(warning.allowed.length, 0, "an unreviewed stage-card descendant fai
 assert.equal(warning.blocking[0].target, ".stage-card > .stage-warning")
 
 const reviewedStage = review(
-  node('button[data-selected="true"] > .stage-name', [pseudo]),
+  node('button[aria-label="Seedling"] > .stage-name', [pseudo]),
 )
 assert.equal(reviewedStage.blocking.length, 0)
 
