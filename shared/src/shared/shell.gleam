@@ -394,11 +394,18 @@ fn stage_card(
     [
       attribute.class("stage-card"),
       attribute.type_("button"),
+      attribute.attribute("aria-label", name),
       attribute.data("selected", selected(model.stage, stage)),
       event.on_click(StageChosen(stage)),
     ],
     [
-      html.div([attribute.class("stage-icon")], [html.text(icon)]),
+      html.div(
+        [
+          attribute.class("stage-icon"),
+          attribute.attribute("aria-hidden", "true"),
+        ],
+        [html.text(icon)],
+      ),
       html.div([attribute.class("stage-name")], [html.text(name)]),
       html.div([attribute.class("stage-vpd")], [html.text(vpd)]),
       html.div([attribute.class("stage-details")], [

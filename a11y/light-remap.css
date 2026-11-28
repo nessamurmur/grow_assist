@@ -7,7 +7,6 @@
   --text-muted: var(--semantic-color-shell-muted);
   --border: var(--semantic-color-shell-border);
   --primary: var(--semantic-color-analyze-fill);
-  --primary-hover: var(--semantic-color-stage-vpd);
   --primary-light: var(--semantic-color-summary-surface);
   --shadow: rgba(15, 23, 42, 0.12);
 }

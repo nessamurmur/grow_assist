@@ -222,6 +222,14 @@ pub fn empty_paste_error_is_a_live_region_test() {
   )
 }
 
+pub fn stage_emoji_is_hidden_from_the_name_test() {
+  let html = shell.view(shell.initial_model()) |> element.to_string
+  assert string.contains(does: html, contain: "aria-hidden=\"true\"")
+  assert string.contains(does: html, contain: "aria-label=\"Seedling\"")
+  assert string.contains(does: html, contain: "aria-label=\"Vegetation\"")
+  assert string.contains(does: html, contain: "aria-label=\"Flowering\"")
+}
+
 pub fn results_heading_is_in_the_document_test() {
   let html = shell.view(shell.initial_model()) |> element.to_string
   assert string.contains(does: html, contain: "id=\"results-heading\"")

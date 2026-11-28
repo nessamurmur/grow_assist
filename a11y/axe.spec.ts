@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url"
 import AxeBuilder from "@axe-core/playwright"
 import { expect, test, type Page } from "@playwright/test"
 import {
+  incompleteContrastReport,
+  reviewIncompleteContrast,
+  type IncompleteContrastNode,
+} from "./incomplete-contrast.js"
+import {
   axeTags,
   forcedColorsRuleIds,
   keyViews,
@@ -13,6 +18,42 @@ import {
 } from "./key-views.js"
 
 const artifacts = join(dirname(fileURLToPath(import.meta.url)), "artifacts")
+
+type AxeCheck = { message?: string }
+
+type AxeNode = {
+  target: Array<string | string[]>
+  html: string
+  impact?: string | null
+  any?: AxeCheck[]
+  all?: AxeCheck[]
+  none?: AxeCheck[]
+}
+
+function targetText(target: Array<string | string[]>) {
+  return target
+    .map((part) => (Array.isArray(part) ? part.join(" ") : part))
+    .join(" ")
+}
+
+function incompleteContrast(results: {
+  incomplete: { id: string; impact?: string | null; nodes: AxeNode[] }[]
+}): IncompleteContrastNode[] {
+  const nodes: IncompleteContrastNode[] = []
+  for (const rule of results.incomplete) {
+    if (rule.id !== "color-contrast") continue
+    for (const node of rule.nodes) {
+      const checks = [...(node.any ?? []), ...(node.all ?? []), ...(node.none ?? [])]
+      nodes.push({
+        target: targetText(node.target),
+        html: node.html,
+        impact: node.impact ?? rule.impact ?? null,
+        messages: checks.map((check) => check.message ?? ""),
+      })
+    }
+  }
+  return nodes
+}
 
 function runId(
   view: KeyView,
@@ -63,7 +104,19 @@ async function gate(
         return `${violation.id} (${violation.impact}) ${nodes}`
       })
       .join("\n")
+    const contrast = reviewIncompleteContrast(incompleteContrast(results))
+    writeFileSync(
+      join(artifacts, "axe", `${name}.incomplete-contrast.txt`),
+      incompleteContrastReport(contrast),
+    )
+    const contrastSummary = contrast.blocking
+      .map((row) => `${row.target} ${row.detail}`)
+      .join("\n")
     expect(summary, `${name} serious or critical axe violations`).toBe("")
+    expect(
+      contrastSummary,
+      `${name} incomplete color-contrast outside the reviewed allowlist`,
+    ).toBe("")
   } finally {
     await cleanup()
   }

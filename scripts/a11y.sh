@@ -12,30 +12,67 @@ if ! command -v gleam >/dev/null 2>&1; then
   fi
 fi
 
+port=${PORT:-8080}
+if [ -n "${A11Y_BASE_URL:-}" ]; then
+  base=$A11Y_BASE_URL
+  own_server=0
+else
+  base="http://127.0.0.1:${port}"
+  own_server=1
+fi
+
+# A server already on this port is not the build under test. Scanning it
+# can pass a view the current tree no longer renders.
+if [ "$own_server" -eq 1 ] && curl -fsS --max-time 2 "$base/" -o /dev/null 2>/dev/null; then
+  echo "port ${port} is already in use at ${base}. Stop that server, or set A11Y_BASE_URL to scan it on purpose." >&2
+  exit 1
+fi
+
 (cd client && gleam run -m lustre/dev build --outdir=../priv/static --no-html)
 test -s priv/static/client.js
 
-port=${PORT:-8080}
-base="http://127.0.0.1:${port}"
 started=0
-log=/tmp/grow-assist-a11y.log
+log=""
 pid=""
 
 cleanup() {
-  if [ "$started" -eq 1 ] && [ -n "$pid" ]; then
-    kill "$pid" 2>/dev/null || true
+  rm -f -- "$log"
+  if [ "$started" -ne 1 ] || [ -z "$pid" ]; then
+    return
   fi
+  # gleam run waits on erl. Signalling the launcher alone leaves the VM
+  # listening, and the next run would scan that stale server.
+  kill -TERM -"$pid" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 5 ]; do
+    if ! kill -0 -"$pid" 2>/dev/null; then
+      return
+    fi
+    i=$((i + 1))
+    sleep 1
+  done
+  kill -KILL -"$pid" 2>/dev/null || true
 }
 trap cleanup EXIT
+# dash does not run EXIT when the script's process group receives SIGINT.
+# Exiting from INT and TERM runs cleanup, which kills the server group.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-if ! curl -fsS "$base/" -o /dev/null 2>/dev/null; then
+if [ "$own_server" -eq 1 ]; then
+  log=$(mktemp "${TMPDIR:-/tmp}/grow-assist-a11y.XXXXXX")
   started=1
-  PORT="$port" gleam run >"$log" 2>&1 &
-  pid=$!
+  if command -v setsid >/dev/null 2>&1; then
+    PORT="$port" setsid gleam run >"$log" 2>&1 &
+    pid=$!
+  else
+    PORT="$port" perl -e 'use POSIX (); POSIX::setsid(); exec @ARGV or die $!' gleam run >"$log" 2>&1 &
+    pid=$!
+  fi
   ready=0
   i=0
   while [ "$i" -lt 120 ]; do
-    if curl -fsS "$base/" -o /dev/null 2>/dev/null; then
+    if curl -fsS --max-time 2 "$base/" -o /dev/null 2>/dev/null; then
       ready=1
       break
     fi
@@ -59,9 +96,15 @@ fi
 npx playwright install chromium
 
 if [ -z "${CHROME_PATH:-}" ]; then
-  CHROME_PATH=$(find "$HOME/.cache/ms-playwright" -type f -name chrome -path '*chrome-linux*' -print -quit || true)
-  if [ -z "$CHROME_PATH" ] && [ -x /usr/bin/google-chrome ]; then
-    CHROME_PATH=/usr/bin/google-chrome
+  CHROME_PATH=$(node -p 'require("@playwright/test").chromium.executablePath()' 2>/dev/null || true)
+  if [ ! -x "${CHROME_PATH:-}" ]; then
+    if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+      CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    elif [ -x /usr/bin/google-chrome ]; then
+      CHROME_PATH=/usr/bin/google-chrome
+    else
+      CHROME_PATH=""
+    fi
   fi
   if [ -n "$CHROME_PATH" ]; then
     export CHROME_PATH
