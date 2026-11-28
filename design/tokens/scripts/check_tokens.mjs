@@ -1,5 +1,5 @@
 // Resolves the token files, writes CSS custom properties, and checks contrast.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -479,24 +479,6 @@ function requireDeclaredBackground(tree) {
   }
 }
 
-const stylesheetPairs = [
-  ["white on primary", "#ffffff", "#10b981", 4.5, "text"],
-  ["white on primary hover", "#ffffff", "#059669", 4.5, "text"],
-  ["muted on raised", "#94a3b8", "#334155", 4.5, "text"],
-  ["muted on canvas", "#94a3b8", "#0f172a", 4.5, "text"],
-  ["secondary text on canvas", "#cbd5e1", "#0f172a", 4.5, "text"],
-  ["primary text on canvas", "#f1f5f9", "#0f172a", 4.5, "text"],
-  ["violet on canvas, large title", "#8b5cf6", "#0f172a", 3, "large"],
-  ["violet on canvas, normal", "#8b5cf6", "#0f172a", 4.5, "text"],
-  ["green text on canvas", "#10b981", "#0f172a", 4.5, "text"],
-  ["error on canvas", "#fca5a5", "#0f172a", 4.5, "text"],
-  ["border on canvas", "#334155", "#0f172a", 3, "ui"],
-  ["border on surface", "#334155", "#1e293b", 3, "ui"],
-  ["high edge on raised", "#ef4444", "#334155", 3, "ui"],
-  ["medium edge on raised", "#f59e0b", "#334155", 3, "ui"],
-  ["low edge on raised", "#3b82f6", "#334155", 3, "ui"],
-];
-
 function composite(fg, alpha, bg) {
   return fg.map((channel, index) => Math.round(channel * alpha + bg[index] * (1 - alpha)));
 }
@@ -517,11 +499,57 @@ function measure(name, text, bg, bar, kind) {
   };
 }
 
-function stylesheetReport() {
-  const rows = stylesheetPairs.map(([name, text, bg, bar, kind]) => measure(name, hexToRgb(text), hexToRgb(bg), bar, kind));
-  const ring = composite(hexToRgb("#10b981"), 0.1, hexToRgb("#1e293b"));
-  rows.push(measure("focus ring 10 percent over surface", ring, hexToRgb("#1e293b"), 3, "ui"));
-  return rows;
+function stylesheetReport({ styles, tokens }) {
+  function declarations(css, selector) {
+    const entries = [];
+    const source = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const [, selectors, body] of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!selectors.split(",").some((item) => item.trim() === selector)) continue;
+      for (const [, property, value] of body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)) {
+        entries.push([property, value.trim()]);
+      }
+    }
+    return new Map(entries);
+  }
+
+  const root = new Map([...declarations(tokens, ":root"), ...declarations(styles, ":root")]);
+  function color(value) {
+    const visited = new Set();
+    let reference;
+    while ((reference = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value))) {
+      const name = reference[1];
+      if (visited.has(name)) throw new Error(`cyclic stylesheet color ${name}`);
+      visited.add(name);
+      value = root.get(name);
+    }
+    if (value === "white") return [255, 255, 255];
+    if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`expected solid stylesheet color, got ${value}`);
+    return hexToRgb(value);
+  }
+
+  const link = declarations(styles, ".product-link");
+  const hover = declarations(styles, ".product-link:hover");
+  const raised = declarations(styles, ".recommendation-card").get("background");
+  const canvas = root.get("--background");
+  const pairs = [
+    ["product link", link.get("color"), link.get("background"), 4.5, "text"],
+    ["product link hover", hover.get("color") ?? link.get("color"), hover.get("background"), 4.5, "text"],
+    ["muted on raised", root.get("--text-muted"), raised, 4.5, "text"],
+    ["muted on canvas", root.get("--text-muted"), canvas, 4.5, "text"],
+    ["secondary text on canvas", root.get("--text-secondary"), canvas, 4.5, "text"],
+    ["primary text on canvas", root.get("--text-primary"), canvas, 4.5, "text"],
+    ["violet on canvas, large title", root.get("--secondary"), canvas, 3, "large"],
+    ["green text on canvas", root.get("--primary"), canvas, 4.5, "text"],
+    ["error on canvas", declarations(styles, ".analysis-error").get("color"), canvas, 4.5, "text"],
+    ["border on canvas", root.get("--border"), canvas, 3, "ui"],
+    ["border on surface", root.get("--border"), root.get("--surface"), 3, "ui"],
+  ];
+  for (const priority of ["high", "medium", "low"]) {
+    const card = declarations(styles, `.recommendation-card.priority-${priority}`);
+    const edge = card.get("border-left-color") ?? card.get("border-left")?.split(/\s+/, 3)[2];
+    pairs.push([`${priority} edge on raised`, edge, raised, 3, "ui"]);
+  }
+  return pairs.map(([name, text, bg, bar, kind]) => measure(name, color(text), color(bg), bar, kind));
 }
 
 function loadResolver() {
@@ -541,11 +569,6 @@ function loadResolver() {
   }
   const lightRef = lightSources[0].$ref;
   return { dark: foundation, light: merge(foundation, readJson(lightRef)) };
-}
-
-export function exitStatus({ stylesheetFails, focusFails, pairFails }) {
-  if (stylesheetFails > 0 || focusFails > 0 || pairFails > 0) return 1;
-  return 0;
 }
 
 const twoBandFocus =
@@ -609,6 +632,9 @@ export async function readServedSheet(base) {
 }
 
 async function main() {
+  for (const report of ["contrast", "focus-contrast", "stylesheet-contrast"]) {
+    for (const extension of ["json", "tsv"]) rmSync(join(buildDir, `${report}.${extension}`), { force: true });
+  }
   selfCheck();
   const { dark: darkTree, light: lightTree } = loadResolver();
   proveAlphaComposite(darkTree);
@@ -632,15 +658,6 @@ async function main() {
     .map((row) => [row.theme, row.name, row.kind, row.bar, row.ratio.toFixed(2), row.lc.toFixed(1), row.pass ? "pass" : "fail"].join("\t"))
     .join("\n");
   writeFileSync(join(buildDir, "contrast.tsv"), header + "\n" + body + "\n");
-  const current = stylesheetReport();
-  writeFileSync(join(buildDir, "stylesheet-contrast.json"), JSON.stringify(current, null, 2) + "\n");
-  const currentBody = current
-    .map((row) => [row.name, row.kind, row.bar, row.ratio.toFixed(2), row.lc.toFixed(1), row.pass ? "pass" : "fail", row.text, row.bg].join("\t"))
-    .join("\n");
-  writeFileSync(
-    join(buildDir, "stylesheet-contrast.tsv"),
-    "pair\tkind\tbar\tratio\tLc\tresult\ttext\tbackground\n" + currentBody + "\n",
-  );
   const darkFocus = focusMatrix("dark", darkTree);
   const lightFocus = focusMatrix("light", lightTree);
   const focusRows = [...darkFocus.rows, ...lightFocus.rows];
@@ -664,18 +681,27 @@ async function main() {
     console.log(`FAIL ${row.theme} ${row.name} ${row.ratio} Lc ${row.lc} bar ${row.bar}`);
   }
   const base = process.env.GROW_ASSIST_URL ?? `http://127.0.0.1:${process.env.PORT ?? "8080"}`;
-  let served = [];
-  try {
-    const { styles, tokens } = await readServedSheet(base);
-    served = servedFailures({ styles, tokens, generated: generatedDark });
-  } catch (error) {
-    served = [error instanceof Error ? error.message : String(error)];
-  }
-  console.log("stylesheet fails", served.length);
+  const sheet = await readServedSheet(base);
+  const served = servedFailures({ ...sheet, generated: generatedDark });
+  console.log("served CSS checks failed", served.length);
   for (const line of served) console.log(`FAIL served ${line}`);
-  if (exitStatus({ stylesheetFails: served.length, focusFails: focusFailed, pairFails: pairFailed })) {
-    process.exit(1);
+  if (served.length) {
+    process.exitCode = 1;
+    return;
   }
+  const current = stylesheetReport(sheet);
+  writeFileSync(join(buildDir, "stylesheet-contrast.json"), JSON.stringify(current, null, 2) + "\n");
+  const currentBody = current
+    .map((row) => [row.name, row.kind, row.bar, row.ratio.toFixed(2), row.lc.toFixed(1), row.pass ? "pass" : "fail", row.text, row.bg].join("\t"))
+    .join("\n");
+  writeFileSync(
+    join(buildDir, "stylesheet-contrast.tsv"),
+    "pair\tkind\tbar\tratio\tLc\tresult\ttext\tbackground\n" + currentBody + "\n",
+  );
+  const stylesheetFailures = current.filter((row) => !row.pass);
+  console.log("stylesheet fails", stylesheetFailures.length);
+  for (const row of stylesheetFailures) console.log(`FAIL stylesheet ${row.name} ${row.ratio} bar ${row.bar}`);
+  if (stylesheetFailures.length || focusFailed || pairFailed) process.exitCode = 1;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

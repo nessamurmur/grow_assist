@@ -32,10 +32,11 @@ fi
 test -s priv/static/client.js
 
 started=0
-log=/tmp/grow-assist-a11y.log
+log=""
 pid=""
 
 cleanup() {
+  rm -f -- "$log"
   if [ "$started" -ne 1 ] || [ -z "$pid" ]; then
     return
   fi
@@ -59,6 +60,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ "$own_server" -eq 1 ]; then
+  log=$(mktemp "${TMPDIR:-/tmp}/grow-assist-a11y.XXXXXX")
   started=1
   if command -v setsid >/dev/null 2>&1; then
     PORT="$port" setsid gleam run >"$log" 2>&1 &

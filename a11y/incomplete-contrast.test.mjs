@@ -15,20 +15,20 @@ function review(one) {
 const privacy = review(
   node("a", [gradient], '<a href="/privacy">Privacy</a>'),
 )
-assert.equal(privacy.allowed.length, 0, "a bare anchor is not the product link")
+assert.equal(privacy.allowed.length, 0, "an unresolved anchor fails")
 assert.equal(privacy.blocking[0].target, "a")
 
 const product = review(
   node(".product-link", [gradient], '<a class="product-link" href="https://example.test">View product</a>'),
 )
-assert.equal(product.blocking.length, 0, "the product-link class stays allowed")
-assert.equal(product.allowed[0].target, ".product-link")
+assert.equal(product.allowed.length, 0)
+assert.equal(product.blocking[0].target, ".product-link")
 
 const onlyAnchor = review(
   node("a", [gradient], '<a class="product-link" href="https://example.test">View product</a>'),
 )
-assert.equal(onlyAnchor.blocking.length, 0, "the only anchor is the product link")
-assert.equal(onlyAnchor.allowed[0].target, "a")
+assert.equal(onlyAnchor.allowed.length, 0)
+assert.equal(onlyAnchor.blocking[0].target, "a")
 
 const warning = review(
   node('.stage-card > .stage-warning', [pseudo], "<span>Check the leaves</span>"),
@@ -48,6 +48,6 @@ assert.equal(measured.allowed.length, 0, "a measured ratio is not an allowlisted
 assert.equal(measured.blocking[0].target, ".btn-primary")
 
 const analyze = review(node(".btn-primary", [gradient]))
-assert.equal(analyze.blocking.length, 0)
+assert.equal(analyze.blocking[0].target, ".btn-primary")
 
 console.log("incomplete contrast selectors ok")

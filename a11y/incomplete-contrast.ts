@@ -32,7 +32,6 @@ export type IncompleteContrastReview = {
 type AllowRule = {
   target: string
   cause: string
-  htmlIncludes?: string
   reason: string
 }
 
@@ -56,11 +55,6 @@ export const incompleteContrastAllowlist: readonly AllowRule[] = [
     reason: stage,
   })),
   {
-    target: ".btn-primary",
-    cause: "gradient",
-    reason: "Analyze button background gradient (NES-176 axe-results)",
-  },
-  {
     target: "h3",
     cause: "gradient",
     reason: "summary heading on a gradient panel (NES-176 axe-results)",
@@ -69,18 +63,6 @@ export const incompleteContrastAllowlist: readonly AllowRule[] = [
     target: ".analysis-summary > p",
     cause: "gradient",
     reason: "summary text on a gradient panel (NES-176 axe-results)",
-  },
-  {
-    target: ".product-link",
-    cause: "gradient",
-    reason: "product link background gradient (NES-176 axe-results)",
-  },
-  {
-    target: "a",
-    cause: "gradient",
-    htmlIncludes: 'class="product-link"',
-    reason:
-      "product link when it is the only anchor, so axe names the target a (NES-176 axe-results)",
   },
 ]
 
@@ -95,9 +77,7 @@ export function reviewIncompleteContrast(
     const serious = node.impact === "serious" || node.impact === "critical"
     if (!serious) continue
     const rule = incompleteContrastAllowlist.find(
-      (item) =>
-        item.target === node.target &&
-        (item.htmlIncludes === undefined || node.html.includes(item.htmlIncludes)),
+      (item) => item.target === node.target,
     )
     const unresolved = node.messages.some(
       (message) =>

@@ -21,10 +21,11 @@ if curl -fsS --max-time 2 "$base/" -o /dev/null 2>/dev/null; then
 fi
 
 started=0
-log=/tmp/grow-assist-tokens.log
+log=""
 pid=""
 
 cleanup() {
+  rm -f -- "$log"
   if [ "$started" -ne 1 ] || [ -z "$pid" ]; then
     return
   fi
@@ -43,6 +44,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+log=$(mktemp "${TMPDIR:-/tmp}/grow-assist-tokens.XXXXXX")
 started=1
 if command -v setsid >/dev/null 2>&1; then
   PORT="$port" setsid gleam run >"$log" 2>&1 &

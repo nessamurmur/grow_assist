@@ -8,7 +8,6 @@
 /* CSS Variables for theming */
 :root {
     --primary: #10b981;
-    --primary-hover: #059669;
     --primary-light: #d1fae5;
     --secondary: #8b5cf6;
     --background: #0f172a;
@@ -16,7 +15,7 @@
     --surface-hover: #334155;
     --text-primary: #f1f5f9;
     --text-secondary: #cbd5e1;
-    --text-muted: #94a3b8;
+    --text-muted: var(--semantic-color-shell-muted);
     --border: var(--semantic-color-shell-border);
     --shadow: rgba(0, 0, 0, 0.3);
     --radius: 12px;
@@ -445,15 +444,15 @@ small {
 }
 
 .recommendation-card.priority-high {
-    border-left: 4px solid #ef4444;
+    border-left: 4px solid var(--component-priority-high-accent);
 }
 
 .recommendation-card.priority-medium {
-    border-left: 4px solid #f59e0b;
+    border-left: 4px solid var(--component-priority-medium-accent);
 }
 
 .recommendation-card.priority-low {
-    border-left: 4px solid #3b82f6;
+    border-left: 4px solid var(--component-priority-low-accent);
 }
 
 /* Recommendation Header */
@@ -556,8 +555,8 @@ small {
 /* Product Link Button */
 .product-link {
     padding: 0.75rem 1.5rem;
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-hover) 100%);
-    color: white;
+    background: var(--primitive-color-green-700);
+    color: var(--primitive-color-white);
     text-decoration: none;
     border-radius: 8px;
     font-weight: 600;
@@ -573,7 +572,7 @@ small {
 .product-link:hover {
     transform: translateY(-2px);
     box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
-    background: linear-gradient(135deg, var(--primary-hover) 0%, var(--primary) 100%);
+    background: var(--primitive-color-green-800);
 }
 
 .product-link:active {
