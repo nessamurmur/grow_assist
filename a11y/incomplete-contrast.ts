@@ -1,9 +1,10 @@
-// Reviewed targets axe files as incomplete color-contrast because it cannot
-// resolve the background. The 2026-11 heuristic review covers the header
-// gradient and the stage-card pseudo-element. The NES-176 axe-results
-// artifact (run 46155251772) adds the Analyze gradient, the summary
-// gradient, and the product-link gradient. A serious or critical node
-// outside this list fails the gate.
+// Exact axe targets whose background axe cannot resolve. A serious or
+// critical color-contrast node with any other target fails the gate.
+// The header gradient and the listed stage-card nodes are from the
+// 2026-11 heuristic review. The Analyze button, summary, and product
+// link are from the NES-176 axe-results artifact (run 46155251772).
+// A bare "a" is not the product link: that target is whatever single
+// anchor the page has.
 
 export type IncompleteContrastNode = {
   target: string
@@ -29,38 +30,63 @@ export type IncompleteContrastReview = {
 }
 
 type AllowRule = {
+  target: string
+  cause: string
   reason: string
-  match: (target: string) => boolean
 }
+
+const stage =
+  "stage-card ::before gradient overlay (heuristic review 2026-11)"
+
+const stageTargets = [
+  'button[data-selected="true"] > .stage-name',
+  'button[data-selected="true"] > .stage-vpd',
+  'button[data-selected="true"] > .stage-details > span:nth-child(1)',
+  'button[data-selected="true"] > .stage-details > span:nth-child(2)',
+  '.stage-card[data-selected="false"]:nth-child(1) > .stage-name',
+  '.stage-card[data-selected="false"]:nth-child(1) > .stage-vpd',
+  '.stage-card[data-selected="false"]:nth-child(1) > .stage-details > span:nth-child(1)',
+  '.stage-card[data-selected="false"]:nth-child(1) > .stage-details > span:nth-child(2)',
+  '.stage-card[data-selected="false"]:nth-child(2) > .stage-name',
+  '.stage-card[data-selected="false"]:nth-child(2) > .stage-vpd',
+  '.stage-card[data-selected="false"]:nth-child(2) > .stage-details > span:nth-child(1)',
+  '.stage-card[data-selected="false"]:nth-child(2) > .stage-details > span:nth-child(2)',
+  '.stage-card[data-selected="false"]:nth-child(3) > .stage-name',
+  '.stage-card[data-selected="false"]:nth-child(3) > .stage-vpd',
+  '.stage-card[data-selected="false"]:nth-child(3) > .stage-details > span:nth-child(1)',
+  '.stage-card[data-selected="false"]:nth-child(3) > .stage-details > span:nth-child(2)',
+]
 
 export const incompleteContrastAllowlist: readonly AllowRule[] = [
   {
-    reason:
-      "header h1 background-clip gradient (heuristic review 2026-11)",
-    match: (target) => target === "h1",
+    target: "h1",
+    cause: "gradient",
+    reason: "header h1 background-clip gradient (heuristic review 2026-11)",
   },
+  ...stageTargets.map((target) => ({
+    target,
+    cause: "pseudo",
+    reason: stage,
+  })),
   {
-    reason:
-      "stage-card ::before gradient overlay (heuristic review 2026-11)",
-    match: (target) =>
-      target.includes(".stage-card") ||
-      target.startsWith('button[data-selected="true"]'),
-  },
-  {
+    target: ".btn-primary",
+    cause: "gradient",
     reason: "Analyze button background gradient (NES-176 axe-results)",
-    match: (target) => target === ".btn-primary",
   },
   {
+    target: "h3",
+    cause: "gradient",
     reason: "summary heading on a gradient panel (NES-176 axe-results)",
-    match: (target) => target === "h3",
   },
   {
+    target: ".analysis-summary > p",
+    cause: "gradient",
     reason: "summary text on a gradient panel (NES-176 axe-results)",
-    match: (target) => target === ".analysis-summary > p",
   },
   {
+    target: ".product-link",
+    cause: "gradient",
     reason: "product link background gradient (NES-176 axe-results)",
-    match: (target) => target === "a",
   },
 ]
 
@@ -74,11 +100,14 @@ export function reviewIncompleteContrast(
   for (const node of nodes) {
     const serious = node.impact === "serious" || node.impact === "critical"
     if (!serious) continue
-    const unresolved = node.messages.some((message) =>
-      message.includes(undetermined),
+    const rule = incompleteContrastAllowlist.find(
+      (item) => item.target === node.target,
     )
-    const rule = incompleteContrastAllowlist.find((item) =>
-      item.match(node.target),
+    const unresolved = node.messages.some(
+      (message) =>
+        message.includes(undetermined) &&
+        rule !== undefined &&
+        message.includes(rule.cause),
     )
     if (unresolved && rule) {
       allowed.push({ target: node.target, reason: rule.reason })

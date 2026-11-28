@@ -1,5 +1,5 @@
 // Resolves the token files, writes CSS custom properties, and checks contrast.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -543,6 +543,11 @@ function loadResolver() {
   return { dark: foundation, light: merge(foundation, readJson(lightRef)) };
 }
 
+export function exitStatus({ stylesheetFails, focusFails, pairFails }) {
+  if (stylesheetFails > 0 || focusFails > 0 || pairFails > 0) return 1;
+  return 0;
+}
+
 function main() {
   selfCheck();
   const { dark: darkTree, light: lightTree } = loadResolver();
@@ -575,7 +580,11 @@ function main() {
     join(buildDir, "stylesheet-contrast.tsv"),
     "pair\tkind\tbar\tratio\tLc\tresult\ttext\tbackground\n" + currentBody + "\n",
   );
-  console.log("stylesheet fails", current.filter((row) => !row.pass).length);
+  const stylesheetFailed = current.filter((row) => !row.pass);
+  console.log("stylesheet fails", stylesheetFailed.length);
+  for (const row of stylesheetFailed) {
+    console.log(`FAIL stylesheet ${row.name} ${row.ratio} bar ${row.bar}`);
+  }
   const darkFocus = focusMatrix("dark", darkTree);
   const lightFocus = focusMatrix("light", lightTree);
   const focusRows = [...darkFocus.rows, ...lightFocus.rows];
@@ -593,12 +602,22 @@ function main() {
   );
   const focusFailed = darkFocus.failed + lightFocus.failed;
   console.log(`focus surfaces failed ${focusFailed}`);
-  const failed = dark.failed + lightReport.failed + focusFailed;
-  console.log(`pairs ${rows.length}, failed ${failed}`);
+  const pairFailed = dark.failed + lightReport.failed;
+  console.log(`pairs ${rows.length}, failed ${pairFailed}`);
   for (const row of rows.filter((row) => !row.pass)) {
     console.log(`FAIL ${row.theme} ${row.name} ${row.ratio} Lc ${row.lc} bar ${row.bar}`);
   }
-  if (failed) process.exit(1);
+  if (
+    exitStatus({
+      stylesheetFails: stylesheetFailed.length,
+      focusFails: focusFailed,
+      pairFails: pairFailed,
+    })
+  ) {
+    process.exit(1);
+  }
 }
 
-main();
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  main();
+}

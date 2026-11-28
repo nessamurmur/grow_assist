@@ -53,6 +53,10 @@ cleanup() {
   kill -KILL -"$pid" 2>/dev/null || true
 }
 trap cleanup EXIT
+# dash does not run EXIT when the script's process group receives SIGINT.
+# Exiting from INT and TERM runs cleanup, which kills the server group.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [ "$own_server" -eq 1 ]; then
   started=1

@@ -126,7 +126,7 @@ A mocked analyze, without an Ollama key, is the root test `post_analyze_returns_
 scripts/a11y.sh
 ```
 
-The script builds `priv/static/client.js`, starts `gleam run` on port 8080 in its own process group, then runs `@axe-core/playwright` and `@lhci/cli`. If port 8080 already answers, the script exits before the build unless `A11Y_BASE_URL` names the server to scan. It does not call a model and it does not read an API key. Axe JSON, screenshots, and Lighthouse reports are written to `a11y/artifacts/`. The `a11y` job in [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) runs this script. [Ready to merge](../../../CONTRIBUTING.md#ready-to-merge) states the bar: 0 serious or critical axe violations, and a serious or critical incomplete `color-contrast` node must be on `incompleteContrastAllowlist`. Lighthouse asserts `categories:accessibility` at minScore 1.0 on `/` only, and that score does not waive an axe violation.
+The script builds `priv/static/client.js`, starts `gleam run` on port 8080 in its own process group, then runs `@axe-core/playwright` and `@lhci/cli`. If port 8080 already answers, the script exits before the build unless `A11Y_BASE_URL` names the server to scan. INT and TERM run the same cleanup as EXIT. It does not call a model and it does not read an API key. Axe JSON, screenshots, and Lighthouse reports are written to `a11y/artifacts/`. The `a11y` job in [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) runs this script. [Ready to merge](../../../CONTRIBUTING.md#ready-to-merge) states the bar: 0 serious or critical axe violations, and a serious or critical incomplete `color-contrast` node must be on `incompleteContrastAllowlist`. Lighthouse asserts `categories:accessibility` at minScore 1.0 on `/` only, and that score does not waive an axe violation.
 
 ## Token contrast
 
@@ -136,7 +136,7 @@ From the repository root, with Node 22:
 node design/tokens/scripts/check_tokens.mjs
 ```
 
-The script resolves the token files, prints the pair count, and exits non-zero when a WCAG pair fails. It does not need the Gleam toolchain and it does not read an API key. The `tokens` job runs this command and uploads the log with the contrast reports. A failure there blocks merge and the Fly deploy.
+The script resolves the token files and exits non-zero when a semantic pair, a focus surface, or a served stylesheet row fails. It does not need the Gleam toolchain and it does not read an API key. The `tokens` job runs this command and uploads the log with the contrast reports. A failure there blocks merge and the Fly deploy.
 
 ## Docker image
 
