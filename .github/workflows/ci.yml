@@ -89,6 +89,41 @@ jobs:
           mix deps.get
           mix hex.audit
 
+  tokens:
+    name: tokens
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check design-token contrast
+        run: |
+          set +e
+          node design/tokens/scripts/check_tokens.mjs > design/tokens/build/check-tokens.log 2>&1
+          status=$?
+          set -e
+          cat design/tokens/build/check-tokens.log
+          exit "$status"
+
+      - name: Upload token contrast report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: token-contrast
+          path: |
+            design/tokens/build/check-tokens.log
+            design/tokens/build/contrast.tsv
+            design/tokens/build/contrast.json
+            design/tokens/build/focus-contrast.tsv
+            design/tokens/build/focus-contrast.json
+            design/tokens/build/stylesheet-contrast.tsv
+            design/tokens/build/stylesheet-contrast.json
+
   a11y:
     name: a11y
     runs-on: ubuntu-24.04
