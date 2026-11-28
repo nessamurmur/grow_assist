@@ -66,6 +66,70 @@ pub fn aliases_and_celsius_marker_are_accepted_test() {
   assert again == rows
 }
 
+pub fn cell_text_parses_to_the_reading_test() {
+  let cases = [
+    #(
+      "temperature\n25 degrees C\n",
+      Some(readings_csv.Celsius(25.0)),
+      None,
+      None,
+    ),
+    #(
+      "temperature\n25 degrees Celsius\n",
+      Some(readings_csv.Celsius(25.0)),
+      None,
+      None,
+    ),
+    #("temperature\n25° C\n", Some(readings_csv.Celsius(25.0)), None, None),
+    #("temperature\n25°C\n", Some(readings_csv.Celsius(25.0)), None, None),
+    #(
+      "temp_c\n82 degrees Fahrenheit\n",
+      Some(readings_csv.Fahrenheit(82.0)),
+      None,
+      None,
+    ),
+    #("temp_c\n82 degrees F\n", Some(readings_csv.Fahrenheit(82.0)), None, None),
+    #(
+      "temperature\n22 (canopy)\n",
+      Some(readings_csv.Fahrenheit(22.0)),
+      None,
+      None,
+    ),
+    #(
+      "temp_f,temp_c\n25 degrees C,30\n",
+      Some(readings_csv.Celsius(30.0)),
+      None,
+      None,
+    ),
+    #("temp_f,temp_c\nn/a,28\n", Some(readings_csv.Celsius(28.0)), None, None),
+    #("temp_f,temp_c\n82,28\n", Some(readings_csv.Fahrenheit(82.0)), None, None),
+    #("light\n12000lux\n", None, Some("12000lux"), None),
+    #("light\n\"12,000 lux\"\n", None, Some("12,000 lux"), None),
+    #("light\n12000 lux\n", None, Some("12000 lux"), None),
+    #("ppfd\n450µmol\n", None, None, Some(450.0)),
+    #("light\nn/a\n", None, None, None),
+  ]
+  list.each(cases, fn(case_) {
+    let #(csv, temperature, light, ppfd) = case_
+    case csv == "light\nn/a\n" {
+      True -> {
+        assert readings_csv.parse(csv) == Error(readings_csv.NoReadings)
+      }
+      False -> {
+        let assert Ok(rows) = readings_csv.parse(csv)
+        let assert [row] = rows
+        assert row.temperature == temperature
+        assert row.light == light
+        assert row.ppfd == ppfd
+      }
+    }
+  })
+  let assert Ok(rows) = readings_csv.parse("temp_f,temp_c\n25 degrees C,30\n")
+  let rendered = readings_csv.render(rows)
+  assert string.contains(rendered, "temperature_c")
+  assert !string.contains(rendered, "temperature_f")
+}
+
 pub fn light_without_a_number_is_not_a_reading_test() {
   assert readings_csv.parse("light\nn/a\n") == Error(readings_csv.NoReadings)
   assert readings_csv.parse("lux\n-\n") == Error(readings_csv.NoReadings)

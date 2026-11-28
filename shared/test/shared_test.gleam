@@ -96,6 +96,7 @@ pub fn server_problem_stays_beside_analyze_and_keeps_readings_test() {
       csv_name: "",
       api_key: "secret",
       status: shell.Problem("The analysis request failed."),
+      result: None,
     )
   let html = shell.view(model) |> element.to_string
   assert string.contains(does: html, contain: "class=\"analysis-error\"")
@@ -112,6 +113,7 @@ pub fn paste_error_is_announced_on_the_readings_control_test() {
       csv_name: "",
       api_key: "secret",
       status: shell.Problem("The analysis request failed."),
+      result: None,
     )
   let html = shell.view(model) |> element.to_string
   assert string.contains(does: html, contain: "id=\"analysis-error\"")
@@ -133,6 +135,7 @@ pub fn file_error_is_announced_on_the_file_control_test() {
       csv_name: "notes.csv",
       api_key: "secret",
       status: shell.Problem("Paste a few readings."),
+      result: None,
     )
   let html = shell.view(model) |> element.to_string
   assert string.contains(does: html, contain: "id=\"file-error\"")
@@ -142,6 +145,51 @@ pub fn file_error_is_announced_on_the_file_control_test() {
   assert string.contains(does: html, contain: "Paste a few readings.")
   assert !string.contains(does: html, contain: "readings-error")
   assert !string.contains(does: html, contain: "analysis-error")
+}
+
+pub fn csv_analysis_failure_stays_beside_analyze_test() {
+  let assert Ok(product) =
+    analysis.product_link(
+      "HYDRONE 5 Dehumidifier",
+      "https://acinfinity.com/hydroponics-growers/hydrone-5",
+      None,
+    )
+  let assert Ok(first) =
+    analysis.recommendation(
+      "Lower the humidity",
+      "Run a dehumidifier.",
+      analysis.High,
+      Some(product),
+    )
+  let assert Ok(second) =
+    analysis.recommendation(
+      "Increase airflow",
+      "Point a clip fan across the canopy.",
+      analysis.Medium,
+      None,
+    )
+  let assert Ok(response) =
+    analysis.analysis_response("The tent is too humid.", [first, second])
+  let model =
+    shell.Model(
+      stage: Some(shell.Flowering),
+      readings: "",
+      csv_name: "tent-readings.csv",
+      api_key: "secret",
+      status: shell.Problem("The analysis request failed."),
+      result: Some(response),
+    )
+  let html = shell.view(model) |> element.to_string
+  assert string.contains(does: html, contain: "id=\"analysis-error\"")
+  assert string.contains(does: html, contain: "aria-live=\"polite\"")
+  assert string.contains(does: html, contain: "The analysis request failed.")
+  assert string.contains(does: html, contain: "tent-readings.csv")
+  assert string.contains(does: html, contain: "The tent is too humid.")
+  assert !string.contains(does: html, contain: "file-error")
+  assert !string.contains(
+    does: html,
+    contain: "Your AI recommendations will appear here...",
+  )
 }
 
 pub fn empty_paste_error_is_a_live_region_test() {

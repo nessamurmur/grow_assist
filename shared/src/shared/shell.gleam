@@ -27,6 +27,7 @@ pub type Model {
     csv_name: String,
     api_key: String,
     status: Status,
+    result: Option(AnalysisResponse),
   )
 }
 
@@ -41,7 +42,14 @@ pub type Msg {
 }
 
 pub fn initial_model() -> Model {
-  Model(stage: None, readings: "", csv_name: "", api_key: "", status: Waiting)
+  Model(
+    stage: None,
+    readings: "",
+    csv_name: "",
+    api_key: "",
+    status: Waiting,
+    result: None,
+  )
 }
 
 pub fn stage_wire(stage: Stage) -> String {
@@ -66,7 +74,8 @@ pub fn apply(model: Model, msg: Msg) -> Model {
         Error(message) -> Model(..model, status: Problem(message))
         Ok(_) -> Model(..model, status: Loading)
       }
-    AnalyzeFinished(Ok(response)) -> Model(..model, status: Ready(response))
+    AnalyzeFinished(Ok(response)) ->
+      Model(..model, status: Ready(response), result: Some(response))
     AnalyzeFinished(Error(message)) -> Model(..model, status: Problem(message))
   }
 }
@@ -303,8 +312,23 @@ fn file_message(error: Option(String)) -> Element(Msg) {
 
 fn file_error(model: Model) -> Option(String) {
   case model.csv_name != "", model.status {
-    True, Problem(message) -> control_message(message)
+    True, Problem(message) ->
+      case csv_rejection(message) {
+        True -> Some(message)
+        False -> None
+      }
     _, _ -> None
+  }
+}
+
+fn csv_rejection(message: String) -> Bool {
+  case message {
+    "Paste a few readings."
+    | "That file is not a readable CSV."
+    | "That CSV needs a temperature, humidity, light, or soil moisture column."
+    | "That CSV is too large."
+    | "Choose a CSV file." -> True
+    _ -> False
   }
 }
 
@@ -411,9 +435,17 @@ fn response_body(model: Model) -> Element(Msg) {
       case readings_error(model), file_error(model) {
         Some(_), _ -> waiting_copy()
         _, Some(_) -> waiting_copy()
-        None, None -> announced("analysis-error", "analysis-error", message)
+        None, None -> analysis_problem(model, message)
       }
     Ready(response) -> recommendation_result(response)
+  }
+}
+
+fn analysis_problem(model: Model, message: String) -> Element(Msg) {
+  let error = announced("analysis-error", "analysis-error", message)
+  case model.result {
+    None -> error
+    Some(response) -> html.div([], [error, recommendation_result(response)])
   }
 }
 
