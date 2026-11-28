@@ -72,7 +72,6 @@ fn json_analyze(req: Request, recommend: analyze.Analyzer) -> Response {
 // file when this handler returns. The API key is a text field and stays in
 // memory. Neither is logged.
 fn csv_analyze(req: Request, recommend: analyze.Analyzer) -> Response {
-  let req = wisp.set_max_files_size(req, 1_048_576)
   use form <- wisp.require_form(req)
   case list.key_find(form.files, "csv") {
     Error(Nil) -> json_error("Choose a CSV file.", 400)

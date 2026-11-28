@@ -1,8 +1,9 @@
 //// A tent CSV parsed into rows the recommendation prompt can use.
 ////
-//// Temperature, humidity, light or PPFD, and soil moisture are the columns
-//// the previous app accepted. Other columns stay on the row. A file that
-//// has none of those columns, or no numeric reading, is rejected.
+//// Temperature, humidity, light, PPFD, and soil moisture are the columns
+//// the previous app accepted. Light stays light, including a lux unit.
+//// PPFD stays PPFD. Other columns stay on the row. A file that has none
+//// of those columns, or no reading, is rejected.
 
 import gleam/float
 import gleam/int
@@ -26,6 +27,7 @@ pub type Reading {
     temperature: Option(Temperature),
     humidity_pct: Option(Float),
     ppfd: Option(Float),
+    light: Option(String),
     soil_moisture_pct: Option(Float),
     extras: List(#(String, String)),
   )
@@ -42,9 +44,16 @@ type Column {
   TempF
   TempC
   Humidity
+  Ppfd
   Light
   Soil
   Extra(String)
+}
+
+type Unit {
+  CelsiusUnit
+  FahrenheitUnit
+  NoUnit
 }
 
 pub fn parse_file(path: String) -> Result(List(Reading), CsvError) {
@@ -91,17 +100,15 @@ fn parse_text(text: String) -> Result(List(Reading), CsvError) {
     |> string.trim
   case text == "" {
     True -> Error(NoReadings)
-    False -> {
-      let lines = string.split(text, "\n")
-      case list.length(lines) > max_rows + 1 {
-        True -> Error(TooLarge)
-        False ->
-          case list.try_map(lines, parse_line) {
-            Error(Nil) -> Error(Unreadable)
-            Ok(table) -> interpret(table)
+    False ->
+      case records(string.to_graphemes(text), False, "", [], []) {
+        Error(Nil) -> Error(Unreadable)
+        Ok(table) ->
+          case list.length(table) > max_rows + 1 {
+            True -> Error(TooLarge)
+            False -> interpret(table)
           }
       }
-    }
   }
 }
 
@@ -161,13 +168,8 @@ fn column(header: String) -> Column {
     | "relativehumidity"
     | "humiditypercent"
     | "hum" -> Humidity
-    "light"
-    | "ppfd"
-    | "lightppfd"
-    | "par"
-    | "lightintensity"
-    | "umol"
-    | "ppfdumolm2s" -> Light
+    "ppfd" | "lightppfd" | "par" | "umol" | "ppfdumolm2s" -> Ppfd
+    "light" | "lux" | "lightlux" | "lightintensity" -> Light
     "soilmoisture"
     | "soilmoisturepct"
     | "soil"
@@ -247,6 +249,7 @@ fn empty_reading() -> Reading {
     temperature: None,
     humidity_pct: None,
     ppfd: None,
+    light: None,
     soil_moisture_pct: None,
     extras: [],
   )
@@ -266,7 +269,8 @@ fn apply_cell(reading: Reading, pair: #(Column, String)) -> Reading {
     TempF -> set_temperature(reading, parsed_temperature(raw, False))
     TempC -> set_temperature(reading, parsed_temperature(raw, True))
     Humidity -> set_humidity(reading, parse_number(raw))
-    Light -> set_light(reading, parse_number(raw))
+    Ppfd -> set_ppfd(reading, parse_number(raw))
+    Light -> set_light(reading, raw)
     Soil -> set_soil(reading, parse_number(raw))
     Extra(name) -> set_extra(reading, string.trim(name), raw)
   }
@@ -289,9 +293,16 @@ fn set_humidity(reading: Reading, next: Result(Float, Nil)) -> Reading {
   }
 }
 
-fn set_light(reading: Reading, next: Result(Float, Nil)) -> Reading {
+fn set_ppfd(reading: Reading, next: Result(Float, Nil)) -> Reading {
   case reading.ppfd, next {
     None, Ok(value) -> Reading(..reading, ppfd: Some(value))
+    _, _ -> reading
+  }
+}
+
+fn set_light(reading: Reading, raw: String) -> Reading {
+  case reading.light, raw == "" {
+    None, False -> Reading(..reading, light: Some(raw))
     _, _ -> reading
   }
 }
@@ -322,28 +333,78 @@ fn parsed_temperature(
   raw: String,
   column_is_celsius: Bool,
 ) -> Result(Temperature, Nil) {
-  case parse_number(raw) {
+  case number_and_unit(raw) {
     Error(Nil) -> Error(Nil)
-    Ok(value) -> Ok(temperature_value(raw, value, column_is_celsius))
+    Ok(#(value, unit)) -> Ok(temperature_from(value, unit, column_is_celsius))
   }
 }
 
-fn temperature_value(
-  raw: String,
+fn temperature_from(
   value: Float,
+  unit: Unit,
   column_is_celsius: Bool,
 ) -> Temperature {
-  let lower = string.lowercase(raw)
-  let has_c = string.contains(lower, "c")
-  let has_f = string.contains(lower, "f")
-  let celsius = case has_c, has_f {
-    True, False -> True
-    False, True -> False
-    _, _ -> column_is_celsius
+  let celsius = case unit {
+    CelsiusUnit -> True
+    FahrenheitUnit -> False
+    NoUnit -> column_is_celsius
   }
   case celsius {
     True -> Celsius(value)
     False -> Fahrenheit(value)
+  }
+}
+
+fn number_and_unit(raw: String) -> Result(#(Float, Unit), Nil) {
+  let #(token, unit) = case string.split(string.trim(raw), " ") {
+    [first, second, ..] -> #(first, named_unit(second))
+    [only] -> attached_unit(only)
+    [] -> #("", NoUnit)
+  }
+  case parse_number(token) {
+    Ok(value) -> Ok(#(value, unit))
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+fn named_unit(word: String) -> Unit {
+  case string.lowercase(word) {
+    "c" | "°c" | "celsius" -> CelsiusUnit
+    "f" | "°f" | "fahrenheit" -> FahrenheitUnit
+    _ -> NoUnit
+  }
+}
+
+fn attached_unit(token: String) -> #(String, Unit) {
+  let lower = string.lowercase(token)
+  case
+    cut_suffix(lower, "celsius"),
+    cut_suffix(lower, "fahrenheit"),
+    cut_suffix(lower, "°c"),
+    cut_suffix(lower, "°f"),
+    cut_suffix(lower, "c"),
+    cut_suffix(lower, "f")
+  {
+    Ok(rest), _, _, _, _, _ -> #(rest, CelsiusUnit)
+    _, Ok(rest), _, _, _, _ -> #(rest, FahrenheitUnit)
+    _, _, Ok(rest), _, _, _ -> #(rest, CelsiusUnit)
+    _, _, _, Ok(rest), _, _ -> #(rest, FahrenheitUnit)
+    _, _, _, _, Ok(rest), _ -> #(rest, CelsiusUnit)
+    _, _, _, _, _, Ok(rest) -> #(rest, FahrenheitUnit)
+    _, _, _, _, _, _ -> #(token, NoUnit)
+  }
+}
+
+fn cut_suffix(lower: String, ending: String) -> Result(String, Nil) {
+  case string.ends_with(lower, ending) {
+    False -> Error(Nil)
+    True -> {
+      let rest = string.drop_end(lower, string.length(ending)) |> string.trim
+      case rest == "" {
+        True -> Error(Nil)
+        False -> Ok(rest)
+      }
+    }
   }
 }
 
@@ -372,15 +433,11 @@ fn first_token(raw: String) -> String {
 }
 
 fn has_known(reading: Reading) -> Bool {
-  case
-    reading.temperature,
-    reading.humidity_pct,
-    reading.ppfd,
-    reading.soil_moisture_pct
-  {
-    None, None, None, None -> False
-    _, _, _, _ -> True
-  }
+  reading.temperature != None
+  || reading.humidity_pct != None
+  || reading.ppfd != None
+  || reading.light != None
+  || reading.soil_moisture_pct != None
 }
 
 fn headers(rows: List(Reading)) -> List(String) {
@@ -389,7 +446,8 @@ fn headers(rows: List(Reading)) -> List(String) {
     |> push_header("temperature_f", list.any(rows, has_fahrenheit))
     |> push_header("temperature_c", list.any(rows, has_celsius))
     |> push_header("humidity_pct", list.any(rows, has_humidity))
-    |> push_header("ppfd", list.any(rows, has_light))
+    |> push_header("ppfd", list.any(rows, has_ppfd))
+    |> push_header("light", list.any(rows, has_light))
     |> push_header("soil_moisture", list.any(rows, has_soil))
   list.append(known, extra_names(rows))
 }
@@ -423,8 +481,12 @@ fn has_humidity(row: Reading) -> Bool {
   row.humidity_pct != None
 }
 
-fn has_light(row: Reading) -> Bool {
+fn has_ppfd(row: Reading) -> Bool {
   row.ppfd != None
+}
+
+fn has_light(row: Reading) -> Bool {
+  row.light != None
 }
 
 fn has_soil(row: Reading) -> Bool {
@@ -453,6 +515,7 @@ fn cell_value(header: String, row: Reading) -> String {
     "temperature_c" -> temperature_cell(row, True)
     "humidity_pct" -> optional_float(row.humidity_pct)
     "ppfd" -> optional_float(row.ppfd)
+    "light" -> optional_text(row.light)
     "soil_moisture" -> optional_float(row.soil_moisture_pct)
     name -> extra_value(row.extras, name)
   }
@@ -469,6 +532,13 @@ fn temperature_cell(row: Reading, celsius: Bool) -> String {
 fn optional_float(value: Option(Float)) -> String {
   case value {
     Some(value) -> format_float(value)
+    None -> ""
+  }
+}
+
+fn optional_text(value: Option(String)) -> String {
+  case value {
+    Some(value) -> value
     None -> ""
   }
 }
@@ -503,50 +573,63 @@ fn escape(value: String) -> String {
   }
 }
 
-fn parse_line(line: String) -> Result(List(String), Nil) {
-  parse_chars(string.to_graphemes(line), False, "", [])
-}
-
-fn parse_chars(
+fn records(
   chars: List(String),
   quoted: Bool,
   field: String,
-  acc: List(String),
-) -> Result(List(String), Nil) {
+  fields: List(String),
+  rows: List(List(String)),
+) -> Result(List(List(String)), Nil) {
   case chars {
     [] ->
       case quoted {
         True -> Error(Nil)
-        False -> Ok(list.reverse([field, ..acc]))
+        False -> Ok(list.reverse(push_row(field, fields, rows)))
       }
-    ["\"", ..rest] -> parse_quote(rest, quoted, field, acc)
+    ["\"", ..rest] -> close_quote(rest, quoted, field, fields, rows)
     [",", ..rest] ->
       case quoted {
-        True -> parse_chars(rest, True, field <> ",", acc)
-        False -> parse_chars(rest, False, "", [field, ..acc])
+        True -> records(rest, True, field <> ",", fields, rows)
+        False -> records(rest, False, "", [field, ..fields], rows)
       }
-    [char, ..rest] -> parse_chars(rest, quoted, field <> char, acc)
+    ["\n", ..rest] ->
+      case quoted {
+        True -> records(rest, True, field <> "\n", fields, rows)
+        False -> records(rest, False, "", [], push_row(field, fields, rows))
+      }
+    [char, ..rest] -> records(rest, quoted, field <> char, fields, rows)
   }
 }
 
-fn parse_quote(
+fn close_quote(
   rest: List(String),
   quoted: Bool,
   field: String,
-  acc: List(String),
-) -> Result(List(String), Nil) {
+  fields: List(String),
+  rows: List(List(String)),
+) -> Result(List(List(String)), Nil) {
   case quoted {
     False ->
       case field == "" {
-        True -> parse_chars(rest, True, "", acc)
+        True -> records(rest, True, "", fields, rows)
         False -> Error(Nil)
       }
     True ->
       case rest {
-        ["\"", ..more] -> parse_chars(more, True, field <> "\"", acc)
-        [",", ..more] -> parse_chars(more, False, "", [field, ..acc])
-        [] -> Ok(list.reverse([field, ..acc]))
+        ["\"", ..more] -> records(more, True, field <> "\"", fields, rows)
+        [",", ..more] -> records(more, False, "", [field, ..fields], rows)
+        ["\n", ..more] ->
+          records(more, False, "", [], push_row(field, fields, rows))
+        [] -> Ok(list.reverse(push_row(field, fields, rows)))
         _ -> Error(Nil)
       }
   }
+}
+
+fn push_row(
+  field: String,
+  fields: List(String),
+  rows: List(List(String)),
+) -> List(List(String)) {
+  [list.reverse([field, ..fields]), ..rows]
 }

@@ -57,8 +57,61 @@ pub fn aliases_and_celsius_marker_are_accepted_test() {
   let assert [first, second] = rows
   assert first.temperature == Some(readings_csv.Fahrenheit(78.0))
   assert first.humidity_pct == Some(60.0)
+  assert first.ppfd == None
+  assert first.light == Some("500")
   assert second.temperature == Some(readings_csv.Celsius(25.0))
+  assert second.light == Some("400")
   assert list.any(first.extras, fn(extra) { extra == #("co2", "800") })
+  let assert Ok(again) = readings_csv.parse(readings_csv.render(rows))
+  assert again == rows
+}
+
+pub fn lux_stays_light_when_ppfd_is_also_present_test() {
+  let csv =
+    "light,ppfd
+12000 lux,350
+"
+  let assert Ok(rows) = readings_csv.parse(csv)
+  let assert [row] = rows
+  assert row.light == Some("12000 lux")
+  assert row.ppfd == Some(350.0)
+  let rendered = readings_csv.render(rows)
+  assert string.contains(rendered, "12000 lux")
+  assert string.contains(rendered, "350")
+  let assert Ok(again) = readings_csv.parse(rendered)
+  assert again == rows
+}
+
+pub fn attached_temperature_units_are_kept_test() {
+  let csv =
+    "temperature
+25°C
+82°F
+25C
+82 F
+22 (canopy)
+"
+  let assert Ok(rows) = readings_csv.parse(csv)
+  assert list.map(rows, fn(row) { row.temperature })
+    == [
+      Some(readings_csv.Celsius(25.0)),
+      Some(readings_csv.Fahrenheit(82.0)),
+      Some(readings_csv.Celsius(25.0)),
+      Some(readings_csv.Fahrenheit(82.0)),
+      Some(readings_csv.Fahrenheit(22.0)),
+    ]
+}
+
+pub fn quoted_note_can_span_lines_test() {
+  let csv =
+    "humidity,note
+55,\"Fan on
+Door closed\"
+"
+  let assert Ok(rows) = readings_csv.parse(csv)
+  let assert [row] = rows
+  assert row.humidity_pct == Some(55.0)
+  assert row.extras == [#("note", "Fan on\nDoor closed")]
   let assert Ok(again) = readings_csv.parse(readings_csv.render(rows))
   assert again == rows
 }
@@ -93,7 +146,16 @@ pub fn generated_rows_round_trip_test() {
   let assert Ok(rows) = readings_csv.parse(sample_csv(samples))
   let assert Ok(again) = readings_csv.parse(readings_csv.render(rows))
   assert again == rows
-  assert list.length(rows) == list.length(samples)
+  list.zip(samples, rows)
+  |> list.each(fn(pair) {
+    let #(sample, row) = pair
+    assert row.temperature == expected_temperature(sample)
+    assert row.humidity_pct == float_of(sample.humidity)
+    assert row.ppfd == float_of(sample.ppfd)
+    assert row.soil_moisture_pct == float_of(sample.soil)
+    assert row.light == None
+    assert row.extras == extra_of(sample)
+  })
 }
 
 pub fn digit_garbage_is_rejected_test() {
@@ -178,6 +240,25 @@ fn sample_csv(samples: List(Sample)) -> String {
     ],
     "\n",
   )
+}
+
+fn expected_temperature(sample: Sample) -> Option(readings_csv.Temperature) {
+  case sample.temp_f, sample.temp_c {
+    Some(value), _ -> Some(readings_csv.Fahrenheit(int.to_float(value)))
+    None, Some(value) -> Some(readings_csv.Celsius(int.to_float(value)))
+    None, None -> None
+  }
+}
+
+fn float_of(value: Option(Int)) -> Option(Float) {
+  option.map(value, int.to_float)
+}
+
+fn extra_of(sample: Sample) -> List(#(String, String)) {
+  case sample.extra {
+    Some(value) -> [#("note", value)]
+    None -> []
+  }
 }
 
 fn cell(value: Option(Int)) -> String {
