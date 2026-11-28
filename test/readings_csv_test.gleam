@@ -93,10 +93,23 @@ pub fn strict_cell_parses_or_rejects_test() {
     #("ppfd\n450\n", Ppfd(450.0)),
     #("ppfd\n450.5\n", Ppfd(450.5)),
     #("light\n12000\n", Light("12000")),
+    #("temperature\n25 degrees C\n", Temperature(readings_csv.Celsius(25.0))),
+    #("temperature\n25 c\n", Temperature(readings_csv.Celsius(25.0))),
+    #("temperature\n25C\n", Temperature(readings_csv.Celsius(25.0))),
+    #("temperature\n82 F\n", Temperature(readings_csv.Fahrenheit(82.0))),
+    #(
+      "temp_c\n82 degrees Fahrenheit\n",
+      Temperature(readings_csv.Fahrenheit(82.0)),
+    ),
+    #("humidity\n68% RH\n", Humidity(68.0)),
+    #("light\n12000lux\n", Light("12000lux")),
+    #("light\n12000 lux\n", Light("12000 lux")),
+    #("light\n\"12,000 lux\"\n", Light("12,000 lux")),
+    #("ppfd\n450µmol\n", Ppfd(450.0)),
+    #("soil moisture\n12 kPa\n", Soil(12.0)),
     #("temperature\n\"25,5 °C\"\n", Rejected),
     #("temperature\n\"25,5\"\n", Rejected),
     #("ppfd\n\"12,000\"\n", Rejected),
-    #("light\n\"12,000 lux\"\n", Rejected),
     #("temperature\n25°C / 77°F\n", Rejected),
     #("temperature\n25 degrees C (77 F)\n", Rejected),
     #("temp_c\n77°F / 25°C\n", Rejected),
@@ -104,11 +117,7 @@ pub fn strict_cell_parses_or_rejects_test() {
     #("ppfd\n1e3\n", Rejected),
     #("temperature\n.5°C\n", Rejected),
     #("temperature\n-.5°C\n", Rejected),
-    #("light\n12000lux\n", Rejected),
-    #("ppfd\n450µmol\n", Rejected),
     #("temperature\n22 (canopy)\n", Rejected),
-    #("temperature\n25 degrees C\n", Rejected),
-    #("temperature\n25C\n", Rejected),
     #("humidity,temperature\n60,\"25,5\"\n", Rejected),
   ]
   list.each(cases, fn(case_) {
@@ -149,6 +158,20 @@ fn assert_cell(row: readings_csv.Reading, expect: CellExpect) -> Nil {
     }
     Rejected -> panic as "a rejected cell was parsed"
   }
+}
+
+pub fn light_text_keeps_humidity_on_the_same_row_test() {
+  let assert Ok(rows) = readings_csv.parse("light,humidity\n12000lux,60\n")
+  let assert [row] = rows
+  assert row.light == Some("12000lux")
+  assert row.humidity_pct == Some(60.0)
+}
+
+pub fn vpd_kpa_stays_beside_humidity_test() {
+  let assert Ok(rows) = readings_csv.parse("vpd,humidity\n1.4 kPa,60\n")
+  let assert [row] = rows
+  assert row.humidity_pct == Some(60.0)
+  assert row.extras == [#("vpd", "1.4 kPa")]
 }
 
 pub fn light_without_a_number_is_not_a_reading_test() {

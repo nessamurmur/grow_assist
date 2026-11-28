@@ -125,6 +125,19 @@ pub fn csv_with_a_bad_field_names_the_format_test() {
   assert string.contains(body, "kPa")
 }
 
+pub fn soil_kpa_is_analyzed_test() {
+  let response =
+    router.handle(
+      post_csv("test-key", "soil moisture\n12 kPa\n"),
+      fn(_system, user, _api_key) {
+        assert string.contains(user, "12")
+        assert string.contains(user, "soil_moisture")
+        analysis_json.decode(fixture)
+      },
+    )
+  assert response.status == 200
+}
+
 pub fn csv_garbage_is_a_visible_error_test() {
   let response =
     router.handle(

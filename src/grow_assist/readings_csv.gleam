@@ -55,6 +55,8 @@ type Suffix {
   DegC
   DegF
   Percent
+  Kpa
+  Umol
 }
 
 type Read {
@@ -411,17 +413,28 @@ fn set_extra(draft: Draft, name: String, raw: String) -> Draft {
 }
 
 fn cell_read(raw: String, column: Column) -> Read {
-  case raw {
-    "" -> Ignore
-    _ ->
-      case strict_decimal(raw) {
-        Error(Nil) ->
-          case list.any(string.to_graphemes(raw), digit) {
-            True -> Invalid
-            False -> Ignore
-          }
-        Ok(#(value, suffix)) -> accepted(column, raw, value, suffix)
+  case raw, column {
+    "", _ -> Ignore
+    _, Light -> light_text(raw)
+    _, _ -> measured(raw, column)
+  }
+}
+
+fn light_text(raw: String) -> Read {
+  case list.any(string.to_graphemes(raw), digit) {
+    True -> Text(raw)
+    False -> Ignore
+  }
+}
+
+fn measured(raw: String, column: Column) -> Read {
+  case strict_decimal(raw) {
+    Error(Nil) ->
+      case list.any(string.to_graphemes(raw), digit) {
+        True -> Invalid
+        False -> Ignore
       }
+    Ok(#(value, suffix)) -> accepted(column, raw, value, suffix)
   }
 }
 
@@ -433,7 +446,8 @@ fn accepted(column: Column, raw: String, value: Float, suffix: Suffix) -> Read {
     TempF, DegF | TempC, DegF -> Temp(Fahrenheit(value))
     Humidity, Bare | Humidity, Percent | Soil, Bare | Soil, Percent ->
       Amount(value)
-    Ppfd, Bare -> Amount(value)
+    Soil, Kpa | Humidity, Kpa | Ppfd, Kpa -> Amount(value)
+    Ppfd, Bare | Ppfd, Umol -> Amount(value)
     Light, Bare -> Text(raw)
     _, _ -> Invalid
   }
@@ -504,10 +518,163 @@ fn skip_spaces(chars: List(String)) -> List(String) {
 fn one_suffix(chars: List(String)) -> Result(Suffix, Nil) {
   case chars {
     [] -> Ok(Bare)
-    ["%", ..rest] -> ended(Percent, rest)
+    ["%", ..rest] -> percent_tail(skip_spaces(rest))
     ["°", " ", letter, ..rest] -> degree(letter, rest)
     ["°", letter, ..rest] -> degree(letter, rest)
+    _ -> suffix_word(chars)
+  }
+}
+
+fn percent_tail(chars: List(String)) -> Result(Suffix, Nil) {
+  case chars {
+    [] -> Ok(Percent)
+    _ ->
+      case take_word(chars) {
+        Ok(#(word, rest)) ->
+          case string.lowercase(word) == "rh" {
+            True -> ended(Percent, rest)
+            False -> Error(Nil)
+          }
+        Error(Nil) -> Error(Nil)
+      }
+  }
+}
+
+fn suffix_word(chars: List(String)) -> Result(Suffix, Nil) {
+  case chars {
+    [char, ..rest] ->
+      case char == "µ" || char == "μ" {
+        True -> mol_word(rest)
+        False -> unit_word(chars)
+      }
     _ -> Error(Nil)
+  }
+}
+
+fn mol_word(chars: List(String)) -> Result(Suffix, Nil) {
+  case take_word(chars) {
+    Ok(#(word, rest)) ->
+      case string.lowercase(word) == "mol" {
+        True -> ended(Umol, rest)
+        False -> Error(Nil)
+      }
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+fn unit_word(chars: List(String)) -> Result(Suffix, Nil) {
+  case take_word(chars) {
+    Ok(#(word, rest)) -> named_unit(string.lowercase(word), skip_spaces(rest))
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+fn named_unit(word: String, rest: List(String)) -> Result(Suffix, Nil) {
+  case word {
+    "c" | "celsius" -> ended(DegC, rest)
+    "f" | "fahrenheit" -> ended(DegF, rest)
+    "kpa" -> ended(Kpa, rest)
+    "umol" -> ended(Umol, rest)
+    "degree" | "degrees" -> degree_word(rest)
+    _ -> Error(Nil)
+  }
+}
+
+fn degree_word(chars: List(String)) -> Result(Suffix, Nil) {
+  case take_word(chars) {
+    Ok(#(word, rest)) ->
+      case string.lowercase(word) {
+        "c" | "celsius" -> ended(DegC, skip_spaces(rest))
+        "f" | "fahrenheit" -> ended(DegF, skip_spaces(rest))
+        _ -> Error(Nil)
+      }
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+fn take_word(chars: List(String)) -> Result(#(String, List(String)), Nil) {
+  read_word(chars, "")
+}
+
+fn read_word(
+  chars: List(String),
+  acc: String,
+) -> Result(#(String, List(String)), Nil) {
+  case chars {
+    [char, ..rest] ->
+      case ascii_letter(char) {
+        True -> read_word(rest, acc <> char)
+        False -> word_done(acc, chars)
+      }
+    _ -> word_done(acc, chars)
+  }
+}
+
+fn word_done(
+  acc: String,
+  chars: List(String),
+) -> Result(#(String, List(String)), Nil) {
+  case acc == "" {
+    True -> Error(Nil)
+    False -> Ok(#(acc, chars))
+  }
+}
+
+fn ascii_letter(char: String) -> Bool {
+  case char {
+    "a"
+    | "b"
+    | "c"
+    | "d"
+    | "e"
+    | "f"
+    | "g"
+    | "h"
+    | "i"
+    | "j"
+    | "k"
+    | "l"
+    | "m"
+    | "n"
+    | "o"
+    | "p"
+    | "q"
+    | "r"
+    | "s"
+    | "t"
+    | "u"
+    | "v"
+    | "w"
+    | "x"
+    | "y"
+    | "z"
+    | "A"
+    | "B"
+    | "C"
+    | "D"
+    | "E"
+    | "F"
+    | "G"
+    | "H"
+    | "I"
+    | "J"
+    | "K"
+    | "L"
+    | "M"
+    | "N"
+    | "O"
+    | "P"
+    | "Q"
+    | "R"
+    | "S"
+    | "T"
+    | "U"
+    | "V"
+    | "W"
+    | "X"
+    | "Y"
+    | "Z" -> True
+    _ -> False
   }
 }
 
