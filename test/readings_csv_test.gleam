@@ -72,6 +72,7 @@ type CellExpect {
   Ppfd(Float)
   Light(String)
   Soil(Float)
+  SoilKpa(String)
   Rejected
 }
 
@@ -106,7 +107,9 @@ pub fn strict_cell_parses_or_rejects_test() {
     #("light\n12000 lux\n", Light("12000 lux")),
     #("light\n\"12,000 lux\"\n", Light("12,000 lux")),
     #("ppfd\n450µmol\n", Ppfd(450.0)),
-    #("soil moisture\n12 kPa\n", Soil(12.0)),
+    #("soil moisture\n12 kPa\n", SoilKpa("12 kPa")),
+    #("humidity\n1.2 kPa\n", Rejected),
+    #("ppfd\n800 kPa\n", Rejected),
     #("temperature\n\"25,5 °C\"\n", Rejected),
     #("temperature\n\"25,5\"\n", Rejected),
     #("ppfd\n\"12,000\"\n", Rejected),
@@ -155,6 +158,13 @@ fn assert_cell(row: readings_csv.Reading, expect: CellExpect) -> Nil {
     }
     Soil(value) -> {
       assert row.soil_moisture_pct == Some(value)
+    }
+    SoilKpa(text) -> {
+      let rendered = readings_csv.render([row])
+      assert string.contains(rendered, "soil_moisture")
+      assert string.contains(rendered, text)
+      let assert Ok(again) = readings_csv.parse(rendered)
+      assert again == [row]
     }
     Rejected -> panic as "a rejected cell was parsed"
   }

@@ -130,7 +130,7 @@ pub fn soil_kpa_is_analyzed_test() {
     router.handle(
       post_csv("test-key", "soil moisture\n12 kPa\n"),
       fn(_system, user, _api_key) {
-        assert string.contains(user, "12")
+        assert string.contains(user, "12 kPa")
         assert string.contains(user, "soil_moisture")
         analysis_json.decode(fixture)
       },
