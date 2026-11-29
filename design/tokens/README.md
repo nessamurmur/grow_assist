@@ -48,10 +48,10 @@ These names are not types. Confirm them before anyone generates app CSS from thi
 | Token | What's unresolved |
 | --- | --- |
 | `shell` | There's no `Shell` type, so the name comes from `shell.gleam`, where the view lives. Header and footer sit under `component.shell` for the same reason. |
-| `readings` | There's no `Reading` type, so the name comes from the `readings` `String` field. |
+| `readings` | The name comes from the `readings` `String` field on `Model`. `Reading` in `readings_csv.gleam` is a parsed CSV row, not that field. |
 | `apiKey` | There's no key type, so the name comes from the `api_key` `String` field. |
 | `analyze` | There's no button type, so the name comes from the `AnalyzeClicked` message. |
-| `focus` | The domain has no word for the keyboard indicator, so nothing in the code backs this name. |
+| `focus` | There's no `Focus` type, so the name comes from the keyboard focus ring. `styles.css` uses `--component-focus-ring` and the focus shadows, and the tokens check fails when they're missing. |
 | `stage.vpd` | There's no VPD type. VPD is copy on the stage card and in `priv/system_prompt.txt`, and the review treats it as a derived value. |
 
 ## Inventory
