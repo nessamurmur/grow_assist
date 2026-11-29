@@ -41,18 +41,18 @@ Read from the Gleam modules. Semantic and component names use these words.
 
 `Ready` has no color of its own. The result is a summary plus recommendations, so the tokens follow those two types. The three stages share one selected color, which matches the stylesheet. The stylesheet does not color Seedling, Vegetation, and Flowering differently.
 
-## Proposals for NJ and the code agents
+## Open naming questions
 
 These names are not types. Confirm them before anyone generates app CSS from this file.
 
-| Token | Why it is a proposal |
+| Token | What's unresolved |
 | --- | --- |
-| `shell` | The view lives in `shell.gleam`. There is no `Shell` type. Header and footer sit under `component.shell` for the same reason. |
-| `readings` | `readings` is a `String` field. There is no `Reading` type. |
-| `apiKey` | `api_key` is a `String` field. There is no key type. The field stays on the path until the hosted agent in NES-155 ships, then moves to an advanced option. |
-| `analyze` | Named from the `AnalyzeClicked` message. The button is not a type. |
-| `focus` | The domain has no word for the keyboard indicator. |
-| `stage.vpd` | VPD is copy on the stage card and in `priv/system_prompt.txt`. It is not a type. The review treats it as a derived value. |
+| `shell` | There's no `Shell` type, so the name comes from `shell.gleam`, where the view lives. Header and footer sit under `component.shell` for the same reason. |
+| `readings` | The name comes from the `readings` `String` field on `Model`. `Reading` in `readings_csv.gleam` is a parsed CSV row, not that field. |
+| `apiKey` | There's no key type, so the name comes from the `api_key` `String` field. |
+| `analyze` | There's no button type, so the name comes from the `AnalyzeClicked` message. |
+| `focus` | There's no `Focus` type, so the name comes from the keyboard focus ring. `styles.css` uses `--component-focus-ring` and the focus shadows, and the tokens check fails when they're missing. |
+| `stage.vpd` | There's no VPD type. VPD is copy on the stage card and in `priv/system_prompt.txt`, and the review treats it as a derived value. |
 
 ## Inventory
 
@@ -294,7 +294,7 @@ The header gradient from `#10b981` to `#8b5cf6`. Violet `#8b5cf6` and `#c4b5fd` 
 
 ## Palette
 
-NJ kept Grow Assist's dark slate and emerald palette, with the contrast fixes in this draft. The body font stays `primitive.font.family.system`. The title uses shell text. Violet `#8b5cf6` and `#c4b5fd` stay recorded primitives because the stylesheet gradient uses them. No semantic color references them. The running stylesheet is still dark only. Light is the resolver override for when a light theme ships.
+The palette is Grow Assist's dark slate and emerald, with the contrast fixes in this draft. The body font stays `primitive.font.family.system`. The title uses shell text. Violet `#8b5cf6` stays a recorded primitive because the stylesheet gradient uses it. Violet `#c4b5fd` is recorded so a large-text violet can clear WCAG. No semantic color references either one. The running stylesheet is dark only. The light file is the resolver override for a light theme.
 
 ## Contrast of the current stylesheet
 

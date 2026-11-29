@@ -4,7 +4,9 @@ This is a toy application to help new indoor cannabis growers optimize condition
 
 It takes environmental data and gives about three suggestions of improvements to make, sometimes suggesting a relevant product.
 
-The advice still needs prompt work. It should talk about the tent in plain language, for example telling a grower the air is too humid and what to change, with a product link when one would help. A grower picks a growth stage, pastes readings and an Ollama API key, and presses Analyze. The model is `inkling-2-small` on hosted Ollama. The key stays in the browser and is sent only on that request.
+It's a prototype.
+
+A grower picks a growth stage, pastes readings and an Ollama API key, and presses Analyze. The model is `inkling-2-small` on hosted Ollama. The key stays in the browser and is sent only on that request.
 
 ## Development
 
@@ -88,11 +90,11 @@ GROW_ASSIST_OLLAMA_TEST_KEY=... scripts/live-check.sh http://127.0.0.1:8080
 GROW_ASSIST_OLLAMA_TEST_KEY=... scripts/live-check.sh https://grow-assist.fly.dev
 ```
 
-The script prints the response and never the key. It exits non-zero unless the response has a summary, 2 or 3 recommendations, and at least one product link. Root package tests need the wrapper compiled first: `scripts/compile-wrapper.sh`, then `ERL_LIBS` set to `elixir/_build/dev/lib` and the Elixir `lib` directory. The verify skill has the exact commands.
+The script prints the response and never the key. It exits non-zero unless the response has a summary, 2 or 3 recommendations, and at least one product link. Root package tests need the wrapper compiled first: `scripts/compile-wrapper.sh`, then `ERL_LIBS` set to `elixir/_build/dev/lib` and the Elixir `lib` directory. `scripts/check.sh` does both before it runs the root tests.
 
 ## Layout
 
 - `src/` is the Wisp and Mist server.
 - `client/` is the Lustre application.
 - `shared/` holds the analysis types, the prompt filler, and the shell view.
-- `priv/system_prompt.txt` and `priv/product_links.csv` are the prompt and catalog carried over from the previous app.
+- `priv/system_prompt.txt` and `priv/product_links.csv` are the system prompt and the product catalog.
