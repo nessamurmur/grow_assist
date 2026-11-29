@@ -294,7 +294,7 @@ The header gradient from `#10b981` to `#8b5cf6`. Violet `#8b5cf6` and `#c4b5fd` 
 
 ## Palette
 
-The palette is Grow Assist's dark slate and emerald, with the contrast fixes in this draft. The body font stays `primitive.font.family.system`. The title uses shell text. Violet `#8b5cf6` and `#c4b5fd` stay recorded primitives because the stylesheet gradient uses them. No semantic color references them. The running stylesheet is dark only. The light file is the resolver override for a light theme.
+The palette is Grow Assist's dark slate and emerald, with the contrast fixes in this draft. The body font stays `primitive.font.family.system`. The title uses shell text. Violet `#8b5cf6` stays a recorded primitive because the stylesheet gradient uses it. Violet `#c4b5fd` is recorded so a large-text violet can clear WCAG. No semantic color references either one. The running stylesheet is dark only. The light file is the resolver override for a light theme.
 
 ## Contrast of the current stylesheet
 
