@@ -21,19 +21,35 @@ pub type Status {
 }
 
 pub type Model {
-  Model(stage: Option(Stage), readings: String, api_key: String, status: Status)
+  Model(
+    stage: Option(Stage),
+    readings: String,
+    csv_name: String,
+    api_key: String,
+    status: Status,
+    result: Option(AnalysisResponse),
+  )
 }
 
 pub type Msg {
   StageChosen(Stage)
   ReadingsChanged(String)
+  CsvChosen(String)
+  CsvCleared
   KeyChanged(String)
   AnalyzeClicked
   AnalyzeFinished(Result(AnalysisResponse, String))
 }
 
 pub fn initial_model() -> Model {
-  Model(stage: None, readings: "", api_key: "", status: Waiting)
+  Model(
+    stage: None,
+    readings: "",
+    csv_name: "",
+    api_key: "",
+    status: Waiting,
+    result: None,
+  )
 }
 
 pub fn stage_wire(stage: Stage) -> String {
@@ -50,13 +66,16 @@ pub fn apply(model: Model, msg: Msg) -> Model {
   case msg {
     StageChosen(stage) -> Model(..model, stage: Some(stage))
     ReadingsChanged(readings) -> Model(..model, readings:)
+    CsvChosen(csv_name) -> Model(..model, csv_name:)
+    CsvCleared -> Model(..model, csv_name: "")
     KeyChanged(api_key) -> Model(..model, api_key:)
     AnalyzeClicked ->
       case ready(model) {
         Error(message) -> Model(..model, status: Problem(message))
         Ok(_) -> Model(..model, status: Loading)
       }
-    AnalyzeFinished(Ok(response)) -> Model(..model, status: Ready(response))
+    AnalyzeFinished(Ok(response)) ->
+      Model(..model, status: Ready(response), result: Some(response))
     AnalyzeFinished(Error(message)) -> Model(..model, status: Problem(message))
   }
 }
@@ -89,13 +108,13 @@ fn readings_group(model: Model) -> Element(Msg) {
 }
 
 fn readings_error(model: Model) -> Option(String) {
-  case model.status {
-    Problem(message) ->
+  case model.csv_name == "", model.status {
+    True, Problem(message) ->
       case message == missing_readings() {
         True -> Some(message)
         False -> None
       }
-    _ -> None
+    _, _ -> None
   }
 }
 
@@ -112,23 +131,31 @@ fn readings_attributes(
     attribute.value(model.readings),
     event.on_input(ReadingsChanged),
   ]
-  case error {
+  case readings_described_by(model, error) {
     None -> base
-    Some(_) -> [
+    Some(id) -> [
       attribute.attribute("aria-invalid", "true"),
-      attribute.attribute("aria-describedby", "readings-error"),
+      attribute.attribute("aria-describedby", id),
       ..base
     ]
+  }
+}
+
+fn readings_described_by(
+  model: Model,
+  error: Option(String),
+) -> Option(String) {
+  case error, paste_server_error(model) {
+    Some(_), _ -> Some("readings-error")
+    None, Some(_) -> Some("analysis-error")
+    None, None -> None
   }
 }
 
 fn readings_message(error: Option(String)) -> Element(Msg) {
   case error {
     None -> html.text("")
-    Some(message) ->
-      html.p([attribute.id("readings-error"), attribute.class("field-error")], [
-        html.text(message),
-      ])
+    Some(message) -> announced("readings-error", "field-error", message)
   }
 }
 
@@ -136,7 +163,7 @@ fn ready(model: Model) -> Result(Nil, String) {
   case model.stage {
     None -> Error("Choose a growth stage.")
     Some(_) ->
-      case string.trim(model.readings) == "" {
+      case string.trim(model.readings) == "" && model.csv_name == "" {
         True -> Error(missing_readings())
         False ->
           case string.trim(model.api_key) == "" {
@@ -191,6 +218,7 @@ fn form(model: Model) -> Element(Msg) {
         "40-50% RH",
       ),
     ]),
+    csv_upload(model),
     readings_group(model),
     html.div([attribute.class("form-group")], [
       html.label([attribute.for("api-key")], [html.text("API key")]),
@@ -224,6 +252,133 @@ fn form(model: Model) -> Element(Msg) {
       ],
     ),
   ])
+}
+
+fn csv_upload(model: Model) -> Element(Msg) {
+  let error = file_error(model)
+  html.div([], [
+    html.div([attribute.class("file-upload-wrapper")], [
+      html.input(file_attributes(error)),
+      html.label(
+        [
+          attribute.for("readings-file"),
+          attribute.class("file-upload-label"),
+        ],
+        [
+          html.div([attribute.class("file-upload-icon")], [html.text("📄")]),
+          html.div([attribute.class("file-upload-text")], [
+            html.span([attribute.class("file-upload-title")], [
+              html.text("Upload a CSV"),
+            ]),
+            html.span([attribute.class("file-upload-hint")], [
+              html.text(
+                "Temperature, humidity, light or PPFD, and soil moisture. Extra columns are kept.",
+              ),
+            ]),
+          ]),
+        ],
+      ),
+    ]),
+    file_message(error),
+    chosen_file(model),
+  ])
+}
+
+fn file_attributes(error: Option(String)) -> List(attribute.Attribute(Msg)) {
+  let base = [
+    attribute.id("readings-file"),
+    attribute.class("file-input"),
+    attribute.type_("file"),
+    attribute.name("csv"),
+    attribute.accept([".csv", "text/csv"]),
+    event.on_change(CsvChosen),
+  ]
+  case error {
+    None -> base
+    Some(_) -> [
+      attribute.attribute("aria-invalid", "true"),
+      attribute.attribute("aria-describedby", "file-error"),
+      ..base
+    ]
+  }
+}
+
+fn file_message(error: Option(String)) -> Element(Msg) {
+  case error {
+    None -> html.text("")
+    Some(message) -> announced("file-error", "field-error", message)
+  }
+}
+
+fn file_error(model: Model) -> Option(String) {
+  case model.csv_name != "", model.status {
+    True, Problem(message) ->
+      case csv_rejection(message) {
+        True -> Some(message)
+        False -> None
+      }
+    _, _ -> None
+  }
+}
+
+fn csv_rejection(message: String) -> Bool {
+  case message {
+    "Paste a few readings."
+    | "That file is not a readable CSV."
+    | "That CSV needs a temperature, humidity, light, or soil moisture column."
+    | "That CSV is too large."
+    | "Choose a CSV file."
+    | "Write each reading as a number like 82 or 25.5, with one optional unit (°C, °F, %, or kPa)." ->
+      True
+    _ -> False
+  }
+}
+
+fn paste_server_error(model: Model) -> Option(String) {
+  case model.csv_name == "", model.status {
+    True, Problem(message) ->
+      case message == missing_readings() {
+        True -> None
+        False -> control_message(message)
+      }
+    _, _ -> None
+  }
+}
+
+fn control_message(message: String) -> Option(String) {
+  case message {
+    "Choose a growth stage." | "Paste an API key." -> None
+    _ -> Some(message)
+  }
+}
+
+fn announced(id: String, class: String, message: String) -> Element(Msg) {
+  html.p(
+    [
+      attribute.id(id),
+      attribute.class(class),
+      attribute.attribute("aria-live", "polite"),
+    ],
+    [html.text(message)],
+  )
+}
+
+fn chosen_file(model: Model) -> Element(Msg) {
+  case model.csv_name == "" {
+    True -> html.text("")
+    False ->
+      html.div([attribute.class("file-name-display has-file")], [
+        html.span([], [html.text(model.csv_name)]),
+        html.button(
+          [
+            attribute.class("file-clear"),
+            attribute.type_("button"),
+            event.on_click(CsvCleared),
+          ],
+          [html.text("Remove")],
+        ),
+      ])
+  }
 }
 
 fn stage_card(
@@ -286,12 +441,20 @@ fn response_body(model: Model) -> Element(Msg) {
         html.text("Analyzing your tent…"),
       ])
     Problem(message) ->
-      case message == missing_readings() {
-        True -> waiting_copy()
-        False ->
-          html.p([attribute.class("analysis-error")], [html.text(message)])
+      case readings_error(model), file_error(model) {
+        Some(_), _ -> waiting_copy()
+        _, Some(_) -> waiting_copy()
+        None, None -> analysis_problem(model, message)
       }
     Ready(response) -> recommendation_result(response)
+  }
+}
+
+fn analysis_problem(model: Model, message: String) -> Element(Msg) {
+  let error = announced("analysis-error", "analysis-error", message)
+  case model.result {
+    None -> error
+    Some(response) -> html.div([], [error, recommendation_result(response)])
   }
 }
 
