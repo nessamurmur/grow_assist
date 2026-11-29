@@ -41,7 +41,7 @@ pub fn fixture_file_parses_and_round_trips_test() {
   assert first.temperature == Some(readings_csv.Fahrenheit(82.0))
   assert first.humidity_pct == Some(68.0)
   assert first.ppfd == Some(450.0)
-  assert first.soil_moisture_pct == Some(42.0)
+  assert first.soil_moisture == Some(readings_csv.SoilPercent(42.0))
   assert first.extras == [#("time", "2026-11-26T00:00:00Z"), #("vpd", "1.4")]
   let assert Ok(again) = readings_csv.parse(readings_csv.render(rows))
   assert again == rows
@@ -157,7 +157,7 @@ fn assert_cell(row: readings_csv.Reading, expect: CellExpect) -> Nil {
       assert row.light == Some(value)
     }
     Soil(value) -> {
-      assert row.soil_moisture_pct == Some(value)
+      assert row.soil_moisture == Some(readings_csv.SoilPercent(value))
     }
     SoilKpa(text) -> {
       let rendered = readings_csv.render([row])
@@ -287,7 +287,10 @@ pub fn generated_rows_round_trip_test() {
     assert row.temperature == expected_temperature(sample)
     assert row.humidity_pct == float_of(sample.humidity)
     assert row.ppfd == float_of(sample.ppfd)
-    assert row.soil_moisture_pct == float_of(sample.soil)
+    assert row.soil_moisture
+      == option.map(sample.soil, fn(value) {
+        readings_csv.SoilPercent(int.to_float(value))
+      })
     assert row.light == None
     assert row.extras == extra_of(sample)
   })

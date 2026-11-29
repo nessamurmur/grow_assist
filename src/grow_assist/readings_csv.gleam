@@ -21,13 +21,18 @@ pub type Temperature {
   Celsius(Float)
 }
 
+pub type SoilMoisture {
+  SoilPercent(Float)
+  SoilKpa(String)
+}
+
 pub type Reading {
   Reading(
     temperature: Option(Temperature),
     humidity_pct: Option(Float),
     ppfd: Option(Float),
     light: Option(String),
-    soil_moisture_pct: Option(Float),
+    soil_moisture: Option(SoilMoisture),
     extras: List(#(String, String)),
   )
 }
@@ -64,6 +69,7 @@ type Read {
   Invalid
   Temp(Temperature)
   Amount(Float)
+  KpaText(String)
   Text(String)
 }
 
@@ -283,7 +289,7 @@ type Draft {
     humidity_pct: Option(Float),
     ppfd: Option(Float),
     light: Option(String),
-    soil_moisture_pct: Option(Float),
+    soil_moisture: Option(SoilMoisture),
     extras: List(#(String, String)),
   )
 }
@@ -295,7 +301,7 @@ fn empty_draft() -> Draft {
     humidity_pct: None,
     ppfd: None,
     light: None,
-    soil_moisture_pct: None,
+    soil_moisture: None,
     extras: [],
   )
 }
@@ -307,7 +313,7 @@ fn finish_draft(draft: Draft) -> Result(Reading, Nil) {
       humidity_pct: draft.humidity_pct,
       ppfd: draft.ppfd,
       light: draft.light,
-      soil_moisture_pct: draft.soil_moisture_pct,
+      soil_moisture: draft.soil_moisture,
       extras: draft.extras,
     )
   case has_known(reading) {
@@ -350,9 +356,10 @@ fn apply_cell(draft: Draft, pair: #(Column, String)) -> Result(Draft, Nil) {
           case column {
             Humidity -> Ok(set_humidity(draft, Ok(value)))
             Ppfd -> Ok(set_ppfd(draft, Ok(value)))
-            Soil -> Ok(set_soil(draft, Ok(value)))
+            Soil -> Ok(set_soil(draft, Ok(SoilPercent(value))))
             _ -> Ok(draft)
           }
+        KpaText(text) -> Ok(set_soil(draft, Ok(SoilKpa(text))))
         Text(text) -> Ok(set_light(draft, text))
       }
   }
@@ -393,9 +400,9 @@ fn set_light(draft: Draft, raw: String) -> Draft {
   }
 }
 
-fn set_soil(draft: Draft, next: Result(Float, Nil)) -> Draft {
-  case draft.soil_moisture_pct, next {
-    None, Ok(value) -> Draft(..draft, soil_moisture_pct: Some(value))
+fn set_soil(draft: Draft, next: Result(SoilMoisture, Nil)) -> Draft {
+  case draft.soil_moisture, next {
+    None, Ok(value) -> Draft(..draft, soil_moisture: Some(value))
     _, _ -> draft
   }
 }
@@ -446,7 +453,7 @@ fn accepted(column: Column, raw: String, value: Float, suffix: Suffix) -> Read {
     TempF, DegF | TempC, DegF -> Temp(Fahrenheit(value))
     Humidity, Bare | Humidity, Percent | Soil, Bare | Soil, Percent ->
       Amount(value)
-    Soil, Kpa | Humidity, Kpa | Ppfd, Kpa -> Amount(value)
+    Soil, Kpa -> KpaText(raw)
     Ppfd, Bare | Ppfd, Umol -> Amount(value)
     Light, Bare -> Text(raw)
     _, _ -> Invalid
@@ -710,7 +717,7 @@ fn has_known(reading: Reading) -> Bool {
   || reading.humidity_pct != None
   || reading.ppfd != None
   || reading.light != None
-  || reading.soil_moisture_pct != None
+  || reading.soil_moisture != None
 }
 
 fn headers(rows: List(Reading)) -> List(String) {
@@ -763,7 +770,7 @@ fn has_light(row: Reading) -> Bool {
 }
 
 fn has_soil(row: Reading) -> Bool {
-  row.soil_moisture_pct != None
+  row.soil_moisture != None
 }
 
 fn extra_names(rows: List(Reading)) -> List(String) {
@@ -789,7 +796,7 @@ fn cell_value(header: String, row: Reading) -> String {
     "humidity_pct" -> optional_float(row.humidity_pct)
     "ppfd" -> optional_float(row.ppfd)
     "light" -> optional_text(row.light)
-    "soil_moisture" -> optional_float(row.soil_moisture_pct)
+    "soil_moisture" -> soil_cell(row)
     name -> extra_value(row.extras, name)
   }
 }
@@ -799,6 +806,14 @@ fn temperature_cell(row: Reading, celsius: Bool) -> String {
     Some(Fahrenheit(value)) if !celsius -> format_float(value)
     Some(Celsius(value)) if celsius -> format_float(value)
     _ -> ""
+  }
+}
+
+fn soil_cell(row: Reading) -> String {
+  case row.soil_moisture {
+    Some(SoilPercent(value)) -> format_float(value)
+    Some(SoilKpa(text)) -> text
+    None -> ""
   }
 }
 
