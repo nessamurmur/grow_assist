@@ -1,4 +1,3 @@
-import envoy
 import gleam/bit_array
 import gleam/http
 import gleam/json
@@ -225,56 +224,35 @@ pub fn over_cap_csv_does_not_call_the_model_test() {
   assert !string.contains(body, canary)
 }
 
-pub fn under_cap_operator_account_calls_recommend_with_the_operator_key_test() {
+pub fn unknown_account_does_not_call_the_model_test() {
   let response =
-    with_operator_key(Ok("operator-pays"), fn() {
-      router.handle(
-        post_account("under-cap", canary, "82 F, 68% RH"),
-        fn(_system, _user, api_key) {
-          assert api_key == "operator-pays"
-          analysis_json.decode(fixture)
-        },
-      )
-    })
-  assert response.status == 200
-  let assert wisp.Text(body) = response.body
-  assert string.contains(body, "The tent is too humid for flowering.")
-  assert !string.contains(body, canary)
-  assert !string.contains(body, "operator-pays")
-}
-
-pub fn under_cap_operator_account_without_a_key_does_not_call_the_model_test() {
-  let response =
-    with_operator_key(Error(Nil), fn() {
-      router.handle(
-        post_account("under-cap", canary, "82 F"),
-        fn(_system, _user, _api_key) { panic as "recommend was called" },
-      )
-    })
+    router.handle(
+      post_account("no-such-account", canary, "82 F"),
+      fn(_system, _user, _api_key) { panic as "recommend was called" },
+    )
   assert response.status == 400
   let assert wisp.Text(body) = response.body
-  assert string.contains(body, "operator key")
+  assert string.contains(body, "That account is not a test account.")
   assert !string.contains(body, canary)
+  assert !string.contains(body, "summary")
 }
 
-fn with_operator_key(key: Result(String, Nil), run: fn() -> a) -> a {
-  let previous = envoy.get("GROW_ASSIST_OPERATOR_KEY")
-  case key {
-    Ok(value) -> envoy.set("GROW_ASSIST_OPERATOR_KEY", value)
-    Error(Nil) -> {
-      let _ = envoy.unset("GROW_ASSIST_OPERATOR_KEY")
-      Nil
-    }
+pub fn over_cap_test_account_is_refused_twice_test() {
+  let recommend = fn(_system, _user, _api_key) {
+    panic as "recommend was called"
   }
-  let result = run()
-  case previous {
-    Ok(value) -> envoy.set("GROW_ASSIST_OPERATOR_KEY", value)
-    Error(Nil) -> {
-      let _ = envoy.unset("GROW_ASSIST_OPERATOR_KEY")
-      Nil
-    }
-  }
-  result
+  let first =
+    router.handle(post_account(cap.over_cap_id, canary, "82 F"), recommend)
+  let second =
+    router.handle(post_account(cap.over_cap_id, canary, "82 F"), recommend)
+  assert first.status == 429
+  assert second.status == 429
+  let assert wisp.Text(first_body) = first.body
+  let assert wisp.Text(second_body) = second.body
+  assert string.contains(first_body, "reached its usage cap")
+  assert string.contains(second_body, "reached its usage cap")
+  assert string.contains(first_body, "analysis was refused")
+  assert string.contains(second_body, "analysis was refused")
 }
 
 fn post_account(

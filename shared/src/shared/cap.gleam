@@ -1,7 +1,7 @@
-//// Wire id and refusal copy for the operator test account.
+//// Wire id and refusal copy for the operator test account fixture.
 ////
-//// The account starts at 1 used analyze request of 1 allowed. The cap counts
-//// requests for the life of that fixture. It does not count tokens.
+//// The fixture is always over its usage cap, so the page can show the
+//// refusal. Request counting and operator-paid calls are not built.
 
 pub const over_cap_id = "over-cap"
 

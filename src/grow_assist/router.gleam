@@ -1,4 +1,3 @@
-import envoy
 import gleam/dynamic/decode
 import gleam/http
 import gleam/http/request
@@ -137,7 +136,7 @@ fn complete(
 ) -> Response {
   case string.trim(account_id) {
     "" -> grower_complete(stage, readings, api_key, recommend)
-    account_id -> operator_complete(account_id, stage, readings, recommend)
+    account_id -> fixture_account(account_id)
   }
 }
 
@@ -163,78 +162,16 @@ fn grower_complete(
   }
 }
 
-fn operator_complete(
-  account_id: String,
-  stage: String,
-  readings: String,
-  recommend: analyze.Analyzer,
-) -> Response {
+fn fixture_account(account_id: String) -> Response {
   case cap.lookup(account_id) {
     Error(Nil) -> json_error(cap.unknown_account, 400)
-    Ok(account) -> operator_readings(account, stage, readings, recommend)
+    Ok(account) -> refuse_fixture(account)
   }
 }
 
-fn operator_readings(
-  account: cap.Account,
-  stage: String,
-  readings: String,
-  recommend: analyze.Analyzer,
-) -> Response {
-  case string.trim(readings) == "" {
-    True -> json_error("Paste a few readings.", 400)
-    False -> operator_stage(account, stage, string.trim(readings), recommend)
-  }
-}
-
-fn operator_stage(
-  account: cap.Account,
-  stage: String,
-  readings: String,
-  recommend: analyze.Analyzer,
-) -> Response {
-  case analyze.canonical_stage(stage) {
-    Error(Nil) -> json_error("Choose seedling, vegetation, or flowering.", 400)
-    Ok(stage) -> operator_charge(account, stage, readings, recommend)
-  }
-}
-
-fn operator_charge(
-  account: cap.Account,
-  stage: String,
-  readings: String,
-  recommend: analyze.Analyzer,
-) -> Response {
-  let result =
-    cap.gate(account, operator_key(), fn(key) {
-      dispatch(stage, readings, key, recommend)
-    })
-  operator_response(result)
-}
-
-fn operator_response(result: Result(Response, cap.Refusal)) -> Response {
-  case result {
-    Ok(response) -> response
-    Error(refusal) -> json_error(cap.refusal_message(refusal), status(refusal))
-  }
-}
-
-fn status(refusal: cap.Refusal) -> Int {
-  case refusal {
-    cap.CapReached -> 429
-    cap.OperatorKeyMissing -> 400
-  }
-}
-
-fn operator_key() -> Result(String, Nil) {
-  case envoy.get("GROW_ASSIST_OPERATOR_KEY") {
-    Error(Nil) -> Error(Nil)
-    Ok(key) ->
-      case string.trim(key) {
-        "" -> Error(Nil)
-        trimmed -> Ok(trimmed)
-      }
-  }
+fn refuse_fixture(account: cap.Account) -> Response {
+  let refusal = cap.gate(account, fn() { Nil })
+  json_error(cap.refusal_message(refusal), 429)
 }
 
 fn dispatch(

@@ -255,7 +255,7 @@ fn key_hint(model: Model) -> String {
     GrowerKey ->
       "The key stays in this browser and is sent only when you analyze."
     OperatorTestAccount ->
-      "Your API key is not sent. The operator pays for this test account."
+      "The Operator test account control shows the refusal for a fixture that is always over its usage cap."
   }
 }
 

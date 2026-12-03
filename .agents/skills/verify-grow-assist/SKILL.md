@@ -215,24 +215,30 @@ GROW_ASSIST_OLLAMA_TEST_KEY=... scripts/live-check.sh https://grow-assist.fly.de
 
 ## Cap refusal
 
-The grower's pasted API key has no usage cap. The operator test account does. The cap counts analyze requests on that account, one per request, for the life of the fixture. It does not count tokens and it has no clock window. The `over-cap` fixture starts at 1 used request of 1 allowed. The pasted key is not sent to the model on that account.
+The grower's pasted API key has no usage cap. The Operator test account control on the page shows the refusal for a fixture that is always over its usage cap. The fixture id is `over-cap`. Request counting and operator-paid calls are not built. The pasted key is not sent to the model for that fixture.
 
 Choose Flowering, paste a reading such as `82 F`, choose Operator test account under Who pays, and press Analyze. Leave the API key blank. The results region shows `This account has reached its usage cap, so the analysis was refused.` The model is not called.
 
-The same refusal is HTTP 429.
+The same refusal is HTTP 429. A second analyze with the same fixture is HTTP 429 again.
 
 ```sh
 curl -sS -D - -o /tmp/grow-assist-cap.json \
   -H 'content-type: application/json' \
   -d '{"stage":"flowering","readings":"82 F","api_key":"","account":"over-cap"}' \
   "http://127.0.0.1:${PORT:-8080}/analyze"
+curl -sS -D - -o /tmp/grow-assist-cap-again.json \
+  -H 'content-type: application/json' \
+  -d '{"stage":"flowering","readings":"82 F","api_key":"","account":"over-cap"}' \
+  "http://127.0.0.1:${PORT:-8080}/analyze"
+curl -sS -D - -o /tmp/grow-assist-unknown-account.json \
+  -H 'content-type: application/json' \
+  -d '{"stage":"flowering","readings":"82 F","api_key":"","account":"no-such-account"}' \
+  "http://127.0.0.1:${PORT:-8080}/analyze"
 ```
 
-Expect `HTTP/1.1 429`. The body says the usage cap was reached. It is not an analysis with a summary and product links.
+Expect `HTTP/1.1 429` for both `over-cap` calls. Each body says the usage cap was reached. It is not an analysis with a summary and product links. The unknown account name is `HTTP/1.1 400` and the body says `That account is not a test account.`
 
-`over_cap_test_account_does_not_call_the_model_test` posts that account with a stubbed analyzer and panics if `recommend` is called. A paste with no account still reaches the stub with the pasted key.
-
-`under-cap` is the operator account that has used 0 of 1 request. Set `GROW_ASSIST_OPERATOR_KEY` and post `account` `under-cap`. The analyzer receives that operator key, not the pasted key. With the variable unset, the account is refused and the analyzer is not called. The running page does not offer `under-cap`. The variable is unset in this app, so the shipped account never calls the model.
+`over_cap_test_account_does_not_call_the_model_test` posts that fixture with a stubbed analyzer and panics if `recommend` is called. `over_cap_test_account_is_refused_twice_test` posts it twice and both responses are 429. `unknown_account_does_not_call_the_model_test` posts an unknown name and expects 400. A paste with no account still reaches the stub with the pasted key.
 
 ## Later M1 tickets
 

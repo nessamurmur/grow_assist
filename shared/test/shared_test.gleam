@@ -293,6 +293,11 @@ pub fn operator_test_account_analyzes_without_an_api_key_test() {
       readings: "82 F",
       payer: shell.OperatorTestAccount,
     )
+  let html = shell.view(model) |> element.to_string
+  assert string.contains(
+    does: html,
+    contain: "The Operator test account control shows the refusal for a fixture that is always over its usage cap.",
+  )
   let model = shell.apply(model, shell.AnalyzeClicked)
   assert model.status == shell.Loading
   assert model.api_key == ""
