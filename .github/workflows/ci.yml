@@ -89,6 +89,35 @@ jobs:
           mix deps.get
           mix hex.audit
 
+  eval:
+    name: eval
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Gleam, OTP, Elixir, and rebar3
+        uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29.1.1"
+          elixir-version: "1.20.5"
+          gleam-version: "1.19.2"
+          rebar3-version: "3.28.0"
+          version-type: strict
+
+      - name: Cache package builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/packages
+            shared/build/packages
+          key: otp-29.1.1-elixir-1.20.5-gleam-1.19.2-eval-${{ hashFiles('manifest.toml', 'shared/manifest.toml') }}
+          restore-keys: |
+            otp-29.1.1-elixir-1.20.5-gleam-1.19.2-eval-
+
+      - name: Run the eval command
+        run: scripts/eval.sh
+
   tokens:
     name: tokens
     runs-on: ubuntu-24.04

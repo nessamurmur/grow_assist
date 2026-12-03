@@ -138,6 +138,18 @@ scripts/token-gate.sh
 
 `scripts/token-gate.sh` serves the app and runs the script against `http://127.0.0.1:8080`. The script exits non-zero when a semantic pair, a focus surface, or the served stylesheet fails. A served failure is a missing two-band focus rule, a `var()` name the token JSON does not define, or `/static/tokens.css` differing from that JSON. It does not read an API key. The `tokens` job runs this command and uploads the log with the contrast reports. A failure there blocks merge and the Fly deploy.
 
+## Eval command
+
+From the repository root, with Gleam on `PATH`:
+
+```sh
+scripts/eval.sh
+```
+
+The command exits 0 when every case passes. It exits 1 when any case fails. It exits 1 when the output has no `eval_exit` line. A passing run ends with `eval_exit 0`. A failing run ends with `eval_exit 1`.
+
+Each case has a stubbed reply and the reply the case expects. A case passes when the stubbed reply equals the expected reply. The command does not call a provider and it does not read an API key. The `eval` job in [`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) runs this command. A failure there blocks merge and the Fly deploy.
+
 ## Docker image
 
 From the repository root, with Docker. The image listens on port 8080.
