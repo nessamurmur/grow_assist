@@ -22,6 +22,8 @@ The server listens on `0.0.0.0:8080`. Set `PORT` to use a different port.
 
 API keys are bring-your-own and stay in the browser. The server does not store or log them.
 
+Who pays includes the Operator test account control, which shows the refusal for a fixture that is always over its usage cap. Analyze is refused, the page says the cap was reached, and the model is not called. Request counting and operator-paid calls are not built. The pasted key is not sent.
+
 The page is server-rendered. To also build the Lustre browser bundle the page loads from `/static/client.js`:
 
 ```sh

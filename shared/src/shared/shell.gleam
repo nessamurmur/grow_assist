@@ -6,6 +6,7 @@ import lustre/element.{type Element}
 import lustre/element/html
 import lustre/event
 import shared/analysis.{type AnalysisResponse}
+import shared/cap
 
 pub type Stage {
   Seedling
@@ -20,12 +21,18 @@ pub type Status {
   Ready(AnalysisResponse)
 }
 
+pub type Payer {
+  GrowerKey
+  OperatorTestAccount
+}
+
 pub type Model {
   Model(
     stage: Option(Stage),
     readings: String,
     csv_name: String,
     api_key: String,
+    payer: Payer,
     status: Status,
     result: Option(AnalysisResponse),
   )
@@ -37,6 +44,7 @@ pub type Msg {
   CsvChosen(String)
   CsvCleared
   KeyChanged(String)
+  PayerChosen(Payer)
   AnalyzeClicked
   AnalyzeFinished(Result(AnalysisResponse, String))
 }
@@ -47,6 +55,7 @@ pub fn initial_model() -> Model {
     readings: "",
     csv_name: "",
     api_key: "",
+    payer: GrowerKey,
     status: Waiting,
     result: None,
   )
@@ -69,9 +78,10 @@ pub fn apply(model: Model, msg: Msg) -> Model {
     CsvChosen(csv_name) -> Model(..model, csv_name:)
     CsvCleared -> Model(..model, csv_name: "")
     KeyChanged(api_key) -> Model(..model, api_key:)
+    PayerChosen(payer) -> Model(..model, payer:)
     AnalyzeClicked ->
       case ready(model) {
-        Error(message) -> Model(..model, status: Problem(message))
+        Error(block) -> Model(..model, status: Problem(block_message(block)))
         Ok(_) -> Model(..model, status: Loading)
       }
     AnalyzeFinished(Ok(response)) ->
@@ -159,18 +169,93 @@ fn readings_message(error: Option(String)) -> Element(Msg) {
   }
 }
 
-fn ready(model: Model) -> Result(Nil, String) {
+type Block {
+  NeedStage
+  NeedReadings
+  NeedKey
+}
+
+fn ready(model: Model) -> Result(Nil, Block) {
   case model.stage {
-    None -> Error("Choose a growth stage.")
+    None -> Error(NeedStage)
     Some(_) ->
       case string.trim(model.readings) == "" && model.csv_name == "" {
-        True -> Error(missing_readings())
-        False ->
-          case string.trim(model.api_key) == "" {
-            True -> Error("Paste an API key.")
-            False -> Ok(Nil)
-          }
+        True -> Error(NeedReadings)
+        False -> key_ready(model)
       }
+  }
+}
+
+fn key_ready(model: Model) -> Result(Nil, Block) {
+  case model.payer, string.trim(model.api_key) == "" {
+    OperatorTestAccount, _ -> Ok(Nil)
+    GrowerKey, True -> Error(NeedKey)
+    GrowerKey, False -> Ok(Nil)
+  }
+}
+
+fn block_message(block: Block) -> String {
+  case block {
+    NeedStage -> "Choose a growth stage."
+    NeedReadings -> missing_readings()
+    NeedKey -> "Paste an API key."
+  }
+}
+
+fn payer_fieldset(model: Model) -> Element(Msg) {
+  html.fieldset([attribute.class("payer")], [
+    html.legend([], [html.text("Who pays")]),
+    payer_choice(model, GrowerKey, "payer-grower", "My API key"),
+    payer_choice(
+      model,
+      OperatorTestAccount,
+      "payer-operator",
+      "Operator test account",
+    ),
+    payer_note(model),
+  ])
+}
+
+fn payer_choice(
+  model: Model,
+  payer: Payer,
+  id: String,
+  label: String,
+) -> Element(Msg) {
+  html.label([attribute.class("payer-choice"), attribute.for(id)], [
+    html.input([
+      attribute.id(id),
+      attribute.type_("radio"),
+      attribute.name("payer"),
+      attribute.value(payer_value(payer)),
+      attribute.checked(model.payer == payer),
+      event.on_click(PayerChosen(payer)),
+    ]),
+    html.span([], [html.text(label)]),
+  ])
+}
+
+fn payer_value(payer: Payer) -> String {
+  case payer {
+    GrowerKey -> ""
+    OperatorTestAccount -> cap.over_cap_id
+  }
+}
+
+fn payer_note(model: Model) -> Element(Msg) {
+  case model.payer {
+    GrowerKey -> html.text("")
+    OperatorTestAccount ->
+      html.small([attribute.id("payer-note")], [html.text(cap.cap_reached)])
+  }
+}
+
+fn key_hint(model: Model) -> String {
+  case model.payer {
+    GrowerKey ->
+      "The key stays in this browser and is sent only when you analyze."
+    OperatorTestAccount ->
+      "The Operator test account control shows the refusal for a fixture that is always over its usage cap."
   }
 }
 
@@ -220,6 +305,7 @@ fn form(model: Model) -> Element(Msg) {
     ]),
     csv_upload(model),
     readings_group(model),
+    payer_fieldset(model),
     html.div([attribute.class("form-group")], [
       html.label([attribute.for("api-key")], [html.text("API key")]),
       html.input([
@@ -231,11 +317,7 @@ fn form(model: Model) -> Element(Msg) {
         attribute.attribute("spellcheck", "false"),
         event.on_input(KeyChanged),
       ]),
-      html.small([], [
-        html.text(
-          "The key stays in this browser and is sent only when you analyze.",
-        ),
-      ]),
+      html.small([], [html.text(key_hint(model))]),
     ]),
     html.button(
       [

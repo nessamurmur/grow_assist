@@ -9,6 +9,7 @@ import wisp/simulate
 import grow_assist/req_llm
 import grow_assist/router
 import shared/analysis_json
+import shared/cap
 
 const canary = "grow-assist-canary-7c1e9b2a"
 
@@ -195,6 +196,101 @@ pub fn canary_key_is_absent_from_the_csv_response_and_logs_test() {
   assert !string.contains(body, canary)
   assert string.contains(body, "[redacted]")
   assert !string.contains(logs, canary)
+}
+
+pub fn over_cap_test_account_does_not_call_the_model_test() {
+  let response =
+    router.handle(
+      post_account(cap.over_cap_id, canary, "82 F, 68% RH"),
+      fn(_system, _user, _api_key) { panic as "recommend was called" },
+    )
+  assert response.status == 429
+  let assert wisp.Text(body) = response.body
+  assert string.contains(body, "reached its usage cap")
+  assert string.contains(body, "analysis was refused")
+  assert !string.contains(body, "summary")
+  assert !string.contains(body, canary)
+}
+
+pub fn over_cap_csv_does_not_call_the_model_test() {
+  let response =
+    router.handle(
+      post_csv_account(cap.over_cap_id, canary, tent_csv),
+      fn(_system, _user, _api_key) { panic as "recommend was called" },
+    )
+  assert response.status == 429
+  let assert wisp.Text(body) = response.body
+  assert string.contains(body, "reached its usage cap")
+  assert !string.contains(body, canary)
+}
+
+pub fn unknown_account_does_not_call_the_model_test() {
+  let response =
+    router.handle(
+      post_account("no-such-account", canary, "82 F"),
+      fn(_system, _user, _api_key) { panic as "recommend was called" },
+    )
+  assert response.status == 400
+  let assert wisp.Text(body) = response.body
+  assert string.contains(body, "That account is not a test account.")
+  assert !string.contains(body, canary)
+  assert !string.contains(body, "summary")
+}
+
+pub fn over_cap_test_account_is_refused_twice_test() {
+  let recommend = fn(_system, _user, _api_key) {
+    panic as "recommend was called"
+  }
+  let first =
+    router.handle(post_account(cap.over_cap_id, canary, "82 F"), recommend)
+  let second =
+    router.handle(post_account(cap.over_cap_id, canary, "82 F"), recommend)
+  assert first.status == 429
+  assert second.status == 429
+  let assert wisp.Text(first_body) = first.body
+  let assert wisp.Text(second_body) = second.body
+  assert string.contains(first_body, "reached its usage cap")
+  assert string.contains(second_body, "reached its usage cap")
+  assert string.contains(first_body, "analysis was refused")
+  assert string.contains(second_body, "analysis was refused")
+}
+
+fn post_account(
+  account: String,
+  api_key: String,
+  readings: String,
+) -> wisp.Request {
+  simulate.request(http.Post, "/analyze")
+  |> simulate.json_body(
+    json.object([
+      #("stage", json.string("flowering")),
+      #("readings", json.string(readings)),
+      #("api_key", json.string(api_key)),
+      #("account", json.string(account)),
+    ]),
+  )
+}
+
+fn post_csv_account(
+  account: String,
+  api_key: String,
+  csv: String,
+) -> wisp.Request {
+  let file =
+    simulate.FileUpload(
+      file_name: "tent.csv",
+      content_type: "text/csv",
+      content: bit_array.from_string(csv),
+    )
+  simulate.request(http.Post, "/analyze")
+  |> simulate.multipart_body(
+    [
+      #("stage", "flowering"),
+      #("api_key", api_key),
+      #("account", account),
+    ],
+    [#("csv", file)],
+  )
 }
 
 fn post_csv(api_key: String, csv: String) -> wisp.Request {

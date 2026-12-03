@@ -3,6 +3,7 @@ import gleam/string
 import gleeunit
 import lustre/element
 import shared/analysis
+import shared/cap
 import shared/prompt
 import shared/shell
 
@@ -95,6 +96,7 @@ pub fn server_problem_stays_beside_analyze_and_keeps_readings_test() {
       readings: "82 F, 68% RH",
       csv_name: "",
       api_key: "secret",
+      payer: shell.GrowerKey,
       status: shell.Problem("The analysis request failed."),
       result: None,
     )
@@ -112,6 +114,7 @@ pub fn paste_error_is_announced_on_the_readings_control_test() {
       readings: "82 F, 68% RH",
       csv_name: "",
       api_key: "secret",
+      payer: shell.GrowerKey,
       status: shell.Problem("The analysis request failed."),
       result: None,
     )
@@ -134,6 +137,7 @@ pub fn file_error_is_announced_on_the_file_control_test() {
       readings: "",
       csv_name: "notes.csv",
       api_key: "secret",
+      payer: shell.GrowerKey,
       status: shell.Problem("Paste a few readings."),
       result: None,
     )
@@ -156,6 +160,7 @@ pub fn bad_field_is_announced_on_the_file_control_test() {
       readings: "",
       csv_name: "tent-readings.csv",
       api_key: "secret",
+      payer: shell.GrowerKey,
       status: shell.Problem(message),
       result: None,
     )
@@ -194,6 +199,7 @@ pub fn csv_analysis_failure_stays_beside_analyze_test() {
       readings: "",
       csv_name: "tent-readings.csv",
       api_key: "secret",
+      payer: shell.GrowerKey,
       status: shell.Problem("The analysis request failed."),
       result: Some(response),
     )
@@ -269,4 +275,45 @@ pub fn analyze_accepts_a_csv_without_pasted_readings_test() {
   assert string.contains(does: html, contain: "tent-readings.csv")
   let model = shell.apply(model, shell.AnalyzeClicked)
   assert model.status == shell.Loading
+}
+
+pub fn who_pays_offers_the_operator_test_account_test() {
+  let html = shell.view(shell.initial_model()) |> element.to_string
+  assert string.contains(does: html, contain: "Who pays")
+  assert string.contains(does: html, contain: "My API key")
+  assert string.contains(does: html, contain: "Operator test account")
+  assert string.contains(does: html, contain: "id=\"payer-operator\"")
+}
+
+pub fn operator_test_account_analyzes_without_an_api_key_test() {
+  let model =
+    shell.Model(
+      ..shell.initial_model(),
+      stage: Some(shell.Flowering),
+      readings: "82 F",
+      payer: shell.OperatorTestAccount,
+    )
+  let html = shell.view(model) |> element.to_string
+  assert string.contains(
+    does: html,
+    contain: "The Operator test account control shows the refusal for a fixture that is always over its usage cap.",
+  )
+  let model = shell.apply(model, shell.AnalyzeClicked)
+  assert model.status == shell.Loading
+  assert model.api_key == ""
+}
+
+pub fn cap_refusal_is_shown_beside_analyze_test() {
+  let model =
+    shell.Model(
+      ..shell.initial_model(),
+      stage: Some(shell.Flowering),
+      readings: "82 F",
+      payer: shell.OperatorTestAccount,
+      status: shell.Problem(cap.cap_reached),
+    )
+  let html = shell.view(model) |> element.to_string
+  assert string.contains(does: html, contain: "id=\"analysis-error\"")
+  assert string.contains(does: html, contain: "reached its usage cap")
+  assert string.contains(does: html, contain: "analysis was refused")
 }

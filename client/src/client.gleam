@@ -11,6 +11,7 @@ import gleam/string
 import lustre
 import lustre/effect.{type Effect}
 import shared/analysis_json
+import shared/cap
 import shared/shell
 
 pub fn main() -> Nil {
@@ -87,7 +88,8 @@ fn send(
       post_csv(
         page_origin() <> "/analyze",
         shell.stage_wire(stage),
-        model.api_key,
+        sent_key(model),
+        sent_account(model),
       )
       |> promise.map(fn(pair) {
         let #(status, body) = pair
@@ -100,9 +102,24 @@ fn json_body(model: shell.Model, stage: shell.Stage) -> String {
   json.object([
     #("stage", json.string(shell.stage_wire(stage))),
     #("readings", json.string(model.readings)),
-    #("api_key", json.string(model.api_key)),
+    #("api_key", json.string(sent_key(model))),
+    #("account", json.string(sent_account(model))),
   ])
   |> json.to_string
+}
+
+fn sent_key(model: shell.Model) -> String {
+  case model.payer {
+    shell.GrowerKey -> model.api_key
+    shell.OperatorTestAccount -> ""
+  }
+}
+
+fn sent_account(model: shell.Model) -> String {
+  case model.payer {
+    shell.GrowerKey -> ""
+    shell.OperatorTestAccount -> cap.over_cap_id
+  }
 }
 
 fn analyze_request(body: String) -> request.Request(String) {
@@ -158,6 +175,7 @@ fn post_csv(
   url: String,
   stage: String,
   api_key: String,
+  account: String,
 ) -> promise.Promise(#(Int, String))
 
 @external(javascript, "./client_ffi.mjs", "focusResultsHeading")

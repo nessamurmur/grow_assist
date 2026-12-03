@@ -352,6 +352,32 @@ small {
     font-size: 0.85rem;
 }
 
+.payer {
+    border: 0;
+    margin: 0 0 1.5rem;
+    padding: 0;
+}
+
+.payer legend {
+    margin-bottom: 0.5rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-size: 0.95rem;
+}
+
+.payer-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.payer-choice input {
+    margin-top: 0.2rem;
+}
+
 /* Button */
 .btn-primary {
     width: 100%;

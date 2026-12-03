@@ -13,6 +13,7 @@ import wisp.{type Request, type Response}
 
 import grow_assist/analyze
 import grow_assist/assets
+import grow_assist/cap
 import grow_assist/page
 import grow_assist/readings_csv
 import grow_assist/req_llm
@@ -33,7 +34,18 @@ pub fn handle(req: Request, recommend: analyze.Analyzer) -> Response {
   use <- empty_head_file_body(was_head)
   use req <- wisp.handle_head(req)
 
-  let assert Ok(priv) = wisp.priv_directory("grow_assist")
+  case wisp.priv_directory("grow_assist") {
+    Error(Nil) -> missing_priv()
+    Ok(priv) -> route(req, priv, recommend)
+  }
+}
+
+fn missing_priv() -> Response {
+  wisp.log_error("The priv directory is missing.")
+  wisp.internal_server_error()
+}
+
+fn route(req: Request, priv: String, recommend: analyze.Analyzer) -> Response {
   use <- wisp.serve_static(req, under: "/static", from: priv <> "/static")
 
   case req.method, wisp.path_segments(req) {
@@ -63,8 +75,8 @@ fn json_analyze(req: Request, recommend: analyze.Analyzer) -> Response {
   case decode.run(body, request_decoder()) {
     Error(_) ->
       json_error("Send a growth stage, readings, and an API key.", 400)
-    Ok(#(stage, readings, api_key)) ->
-      complete(stage, readings, api_key, recommend)
+    Ok(#(stage, readings, api_key, account)) ->
+      complete(stage, readings, api_key, account, recommend)
   }
 }
 
@@ -83,6 +95,7 @@ fn csv_analyze(req: Request, recommend: analyze.Analyzer) -> Response {
             form_value(form.values, "stage"),
             readings_csv.render(rows),
             form_value(form.values, "api_key"),
+            form_value(form.values, "account"),
             recommend,
           )
       }
@@ -106,14 +119,28 @@ fn csv_problem(error: readings_csv.CsvError) -> String {
   }
 }
 
-fn request_decoder() -> decode.Decoder(#(String, String, String)) {
+fn request_decoder() -> decode.Decoder(#(String, String, String, String)) {
   use stage <- decode.field("stage", decode.string)
   use readings <- decode.field("readings", decode.string)
   use api_key <- decode.field("api_key", decode.string)
-  decode.success(#(stage, readings, api_key))
+  use account <- decode.optional_field("account", "", decode.string)
+  decode.success(#(stage, readings, api_key, account))
 }
 
 fn complete(
+  stage: String,
+  readings: String,
+  api_key: String,
+  account_id: String,
+  recommend: analyze.Analyzer,
+) -> Response {
+  case string.trim(account_id) {
+    "" -> grower_complete(stage, readings, api_key, recommend)
+    account_id -> fixture_account(account_id)
+  }
+}
+
+fn grower_complete(
   stage: String,
   readings: String,
   api_key: String,
@@ -133,6 +160,18 @@ fn complete(
           }
       }
   }
+}
+
+fn fixture_account(account_id: String) -> Response {
+  case cap.lookup(account_id) {
+    Error(Nil) -> json_error(cap.unknown_account, 400)
+    Ok(account) -> refuse_fixture(account)
+  }
+}
+
+fn refuse_fixture(account: cap.Account) -> Response {
+  let refusal = cap.gate(account, fn() { Nil })
+  json_error(cap.refusal_message(refusal), 429)
 }
 
 fn dispatch(
