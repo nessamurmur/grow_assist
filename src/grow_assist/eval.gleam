@@ -20,7 +20,11 @@ pub type Grade {
 
 pub fn suite() -> List(Case) {
   [
-    Case(name: "stubbed-reply", stubbed_reply: "ready", expected_reply: "ready"),
+    Case(
+      name: "stubbed-reply",
+      stubbed_reply: "ready",
+      expected_reply: "not-ready",
+    ),
   ]
 }
 
