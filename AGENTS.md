@@ -13,13 +13,15 @@ One thin, tested Elixir wrapper is the only ReqLLM surface.
 - Option maps use atom keys.
 - Raises become `{:error, _}`.
 - `generate_object` is decoded into Gleam types with `gleam/dynamic`.
-- The hardcoded model is `inkling-2-small` on hosted Ollama (`https://ollama.com/v1`) with the bearer key from the request. ReqLLM's `:ollama` provider does not send that header, so the wrapper uses ReqLLM's OpenAI-compatible provider with `openai_compatible_backend: :ollama`. If `generate_object` fails, the wrapper falls back to JSON-mode text and the same Gleam decoder.
+- The hardcoded model is `inkling-2-small` on hosted Ollama (`https://ollama.com/v1`). The bearer key is the pasted key on the grower path. The over-cap operator account never reaches this wrapper. ReqLLM's `:ollama` provider does not send that header, so the wrapper uses ReqLLM's OpenAI-compatible provider with `openai_compatible_backend: :ollama`. If `generate_object` fails, the wrapper falls back to JSON-mode text and the same Gleam decoder.
 
 Agents must not invent their own `@external` bindings.
 
 ## API keys
 
 Keys are bring-your-own. The browser holds the key and sends it on each request. The server never persists the key and never logs it.
+
+The operator test account is the exception. That analyze is charged to the operator, not the pasted key. The cap counts analyze requests on that account, one per request, for the life of the fixture. The account starts at 1 used request of 1 allowed, so the server refuses the next analyze before the ReqLLM wrapper runs. An under-cap operator account uses `GROW_ASSIST_OPERATOR_KEY` when that variable is set. It is unset here, and the page does not offer that account.
 
 ## How to prove work
 

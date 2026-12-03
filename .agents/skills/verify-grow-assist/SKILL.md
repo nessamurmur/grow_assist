@@ -112,7 +112,7 @@ The server listens on `0.0.0.0` and port 8080, or on `PORT` when that variable i
 curl -fsS -D - "http://127.0.0.1:${PORT:-8080}/" -o /tmp/grow-assist.html
 ```
 
-Expect `HTTP/1.1 200` and an HTML document titled Grow Assist. `GET /` is the shell page, with a growth stage, a CSV upload, a readings box, an API key field, and an Analyze button. Paths under `/static` serve files from `priv/static`. `GET /analyze` is a 404. `POST /analyze` accepts the JSON paste body and a multipart CSV upload.
+Expect `HTTP/1.1 200` and an HTML document titled Grow Assist. `GET /` is the shell page, with a growth stage, a CSV upload, a readings box, a who-pays choice, an API key field, and an Analyze button. Paths under `/static` serve files from `priv/static`. `GET /analyze` is a 404. `POST /analyze` accepts the JSON paste body and a multipart CSV upload.
 
 The HTML references `/static/client.js`. After the bundle step above, that path is served. Stop the server when you are done.
 
@@ -212,6 +212,27 @@ GROW_ASSIST_OLLAMA_TEST_KEY=... scripts/live-check.sh https://grow-assist.fly.de
 ```
 
 `fly status` needs a logged-in `fly` (or `flyctl`) that can read the `grow-assist` app. The machine should be in region `yyz`. `live-check.sh` is the live user path: one flowering analyze with a small readings sample. It does not print the key. The machine stays `shared-cpu-1x` with 256 MB unless an analyze run runs out of memory.
+
+## Cap refusal
+
+The grower's pasted API key has no usage cap. The operator test account does. The cap counts analyze requests on that account, one per request, for the life of the fixture. It does not count tokens and it has no clock window. The `over-cap` fixture starts at 1 used request of 1 allowed. The pasted key is not sent to the model on that account.
+
+Choose Flowering, paste a reading such as `82 F`, choose Operator test account under Who pays, and press Analyze. Leave the API key blank. The results region shows `This account has reached its usage cap, so the analysis was refused.` The model is not called.
+
+The same refusal is HTTP 429.
+
+```sh
+curl -sS -D - -o /tmp/grow-assist-cap.json \
+  -H 'content-type: application/json' \
+  -d '{"stage":"flowering","readings":"82 F","api_key":"","account":"over-cap"}' \
+  "http://127.0.0.1:${PORT:-8080}/analyze"
+```
+
+Expect `HTTP/1.1 429`. The body says the usage cap was reached. It is not an analysis with a summary and product links.
+
+`over_cap_test_account_does_not_call_the_model_test` posts that account with a stubbed analyzer and panics if `recommend` is called. A paste with no account still reaches the stub with the pasted key.
+
+`under-cap` is the operator account that has used 0 of 1 request. Set `GROW_ASSIST_OPERATOR_KEY` and post `account` `under-cap`. The analyzer receives that operator key, not the pasted key. With the variable unset, the account is refused and the analyzer is not called. The running page does not offer `under-cap`. The variable is unset in this app, so the shipped account never calls the model.
 
 ## Later M1 tickets
 

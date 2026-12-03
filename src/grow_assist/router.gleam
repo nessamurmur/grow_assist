@@ -1,3 +1,4 @@
+import envoy
 import gleam/dynamic/decode
 import gleam/http
 import gleam/http/request
@@ -13,6 +14,7 @@ import wisp.{type Request, type Response}
 
 import grow_assist/analyze
 import grow_assist/assets
+import grow_assist/cap
 import grow_assist/page
 import grow_assist/readings_csv
 import grow_assist/req_llm
@@ -33,7 +35,18 @@ pub fn handle(req: Request, recommend: analyze.Analyzer) -> Response {
   use <- empty_head_file_body(was_head)
   use req <- wisp.handle_head(req)
 
-  let assert Ok(priv) = wisp.priv_directory("grow_assist")
+  case wisp.priv_directory("grow_assist") {
+    Error(Nil) -> missing_priv()
+    Ok(priv) -> route(req, priv, recommend)
+  }
+}
+
+fn missing_priv() -> Response {
+  wisp.log_error("The priv directory is missing.")
+  wisp.internal_server_error()
+}
+
+fn route(req: Request, priv: String, recommend: analyze.Analyzer) -> Response {
   use <- wisp.serve_static(req, under: "/static", from: priv <> "/static")
 
   case req.method, wisp.path_segments(req) {
@@ -63,8 +76,8 @@ fn json_analyze(req: Request, recommend: analyze.Analyzer) -> Response {
   case decode.run(body, request_decoder()) {
     Error(_) ->
       json_error("Send a growth stage, readings, and an API key.", 400)
-    Ok(#(stage, readings, api_key)) ->
-      complete(stage, readings, api_key, recommend)
+    Ok(#(stage, readings, api_key, account)) ->
+      complete(stage, readings, api_key, account, recommend)
   }
 }
 
@@ -83,6 +96,7 @@ fn csv_analyze(req: Request, recommend: analyze.Analyzer) -> Response {
             form_value(form.values, "stage"),
             readings_csv.render(rows),
             form_value(form.values, "api_key"),
+            form_value(form.values, "account"),
             recommend,
           )
       }
@@ -106,14 +120,28 @@ fn csv_problem(error: readings_csv.CsvError) -> String {
   }
 }
 
-fn request_decoder() -> decode.Decoder(#(String, String, String)) {
+fn request_decoder() -> decode.Decoder(#(String, String, String, String)) {
   use stage <- decode.field("stage", decode.string)
   use readings <- decode.field("readings", decode.string)
   use api_key <- decode.field("api_key", decode.string)
-  decode.success(#(stage, readings, api_key))
+  use account <- decode.optional_field("account", "", decode.string)
+  decode.success(#(stage, readings, api_key, account))
 }
 
 fn complete(
+  stage: String,
+  readings: String,
+  api_key: String,
+  account_id: String,
+  recommend: analyze.Analyzer,
+) -> Response {
+  case string.trim(account_id) {
+    "" -> grower_complete(stage, readings, api_key, recommend)
+    account_id -> operator_complete(account_id, stage, readings, recommend)
+  }
+}
+
+fn grower_complete(
   stage: String,
   readings: String,
   api_key: String,
@@ -131,6 +159,80 @@ fn complete(
             Ok(stage) ->
               dispatch(stage, string.trim(readings), api_key, recommend)
           }
+      }
+  }
+}
+
+fn operator_complete(
+  account_id: String,
+  stage: String,
+  readings: String,
+  recommend: analyze.Analyzer,
+) -> Response {
+  case cap.lookup(account_id) {
+    Error(Nil) -> json_error(cap.unknown_account, 400)
+    Ok(account) -> operator_readings(account, stage, readings, recommend)
+  }
+}
+
+fn operator_readings(
+  account: cap.Account,
+  stage: String,
+  readings: String,
+  recommend: analyze.Analyzer,
+) -> Response {
+  case string.trim(readings) == "" {
+    True -> json_error("Paste a few readings.", 400)
+    False -> operator_stage(account, stage, string.trim(readings), recommend)
+  }
+}
+
+fn operator_stage(
+  account: cap.Account,
+  stage: String,
+  readings: String,
+  recommend: analyze.Analyzer,
+) -> Response {
+  case analyze.canonical_stage(stage) {
+    Error(Nil) -> json_error("Choose seedling, vegetation, or flowering.", 400)
+    Ok(stage) -> operator_charge(account, stage, readings, recommend)
+  }
+}
+
+fn operator_charge(
+  account: cap.Account,
+  stage: String,
+  readings: String,
+  recommend: analyze.Analyzer,
+) -> Response {
+  let result =
+    cap.gate(account, operator_key(), fn(key) {
+      dispatch(stage, readings, key, recommend)
+    })
+  operator_response(result)
+}
+
+fn operator_response(result: Result(Response, cap.Refusal)) -> Response {
+  case result {
+    Ok(response) -> response
+    Error(refusal) -> json_error(cap.refusal_message(refusal), status(refusal))
+  }
+}
+
+fn status(refusal: cap.Refusal) -> Int {
+  case refusal {
+    cap.CapReached -> 429
+    cap.OperatorKeyMissing -> 400
+  }
+}
+
+fn operator_key() -> Result(String, Nil) {
+  case envoy.get("GROW_ASSIST_OPERATOR_KEY") {
+    Error(Nil) -> Error(Nil)
+    Ok(key) ->
+      case string.trim(key) {
+        "" -> Error(Nil)
+        trimmed -> Ok(trimmed)
       }
   }
 }

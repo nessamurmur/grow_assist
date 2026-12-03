@@ -26,12 +26,13 @@ export function clearReadingsFile() {
   if (input) input.value = ""
 }
 
-export function postCsv(url, stage, apiKey) {
+export function postCsv(url, stage, apiKey, account) {
   if (!chosen) snapshotReadingsFile()
   if (!chosen) return Promise.reject(new Error("missing file"))
   const body = new FormData()
   body.append("stage", stage)
   body.append("api_key", apiKey)
+  body.append("account", account)
   body.append("csv", chosen, chosen.name || "readings.csv")
   return fetch(url, { method: "POST", body }).then(async (response) => {
     return [response.status, await response.text()]
