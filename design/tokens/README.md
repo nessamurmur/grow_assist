@@ -1,6 +1,6 @@
 # Grow Assist tokens
 
-Draft for review. The running app still paints from `priv/static/styles.css`. These files are not imported by the server or the client.
+Draft for review. The served page links `priv/static/tokens.css` before `priv/static/styles.css`. `priv/static/tokens.css` is a copy of `build/dark.css`. `served_tokens_match_the_dark_build_test` fails if `priv/static/tokens.css` and `build/dark.css` differ. The JSON files themselves are not read by the server or the client.
 
 ## Files
 
@@ -10,7 +10,7 @@ Draft for review. The running app still paints from `priv/static/styles.css`. Th
 
 `grow_assist.resolver.json` is the DTCG 2025.10 resolver. The format module has no modes, so light and dark are a modifier rather than two parallel token trees.
 
-`build/dark.css` and `build/light.css` are generated custom properties. They prove the JSON resolves. They are not wired into the app. The repository ignore rule matches any directory named `build`. `.gitignore` has an exception for `design/tokens/build/` so this proof can be committed.
+`build/dark.css` and `build/light.css` are generated custom properties. They prove the JSON resolves. `priv/static/tokens.css` is the served copy of `build/dark.css`. `build/light.css` is not served. The repository ignore rule matches any directory named `build`. `.gitignore` has an exception for `design/tokens/build/` so this proof can be committed.
 
 Dark is the default. The shipped stylesheet sets its palette on `:root` and has no `prefers-color-scheme` rule. The resolver's dark context is an empty list, so the foundation colors stand. The light context points at the override file. `resolutionOrder` is the foundation, then the `colorScheme` modifier.
 
